@@ -206,6 +206,14 @@ export function PropertyDetailPage({
     )
     .slice(0, 3);
 
+  const handleOpenAppointment = () => {
+    if (session.role === 'VISITOR') {
+      onRequireAuth('Randevu oluşturmak için lütfen giriş yapınız.');
+      return;
+    }
+    setAppointmentModalOpen(true);
+  };
+
   const handleToggleFavorite = async () => {
     if (session.role === 'VISITOR') {
       onRequireAuth(
@@ -420,7 +428,7 @@ export function PropertyDetailPage({
                     size="sm"
                     pill
                     leftIcon={<Calendar size={14} />}
-                    onClick={() => setAppointmentModalOpen(true)}
+                    onClick={handleOpenAppointment}
                   >
                     Randevu Al
                   </Button>
@@ -628,7 +636,7 @@ export function PropertyDetailPage({
                       pill
                       fullWidth
                       leftIcon={<Calendar size={14} />}
-                      onClick={() => setAppointmentModalOpen(true)}
+                      onClick={handleOpenAppointment}
                     >
                       Randevu Al
                     </Button>
@@ -958,7 +966,7 @@ export function PropertyDetailPage({
                         pill
                         fullWidth
                         leftIcon={<Calendar size={16} />}
-                        onClick={() => setAppointmentModalOpen(true)}
+                        onClick={handleOpenAppointment}
                       >
                         Yerinde Gösterim Randevusu Al
                       </Button>

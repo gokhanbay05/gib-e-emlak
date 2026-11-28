@@ -161,7 +161,7 @@ async def upload_user_avatar(
     if size_bytes == 0 or size_bytes > MAX_LOGO_BYTES:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Profil fotoğrafı 0 KB'dan büyük ve en fazla 5 MB olmalıdır.",
+            detail="Profil fotoğrafı 0 KB'dan büyük ve en fazla 2 MB olmalıdır.",
         )
 
     ext = ALLOWED_MIME_TYPES[file.content_type]

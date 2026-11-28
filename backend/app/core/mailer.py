@@ -105,3 +105,42 @@ def send_password_reset_code_email(
     return send_email_message(
         to_email=to_email, subject=subject, html_body=html_body, text_body=text_body
     )
+
+
+def send_appointment_notification_email(
+    *,
+    to_email: str,
+    recipient_name: str,
+    subject: str,
+    heading: str,
+    intro: str,
+    details: list[tuple[str, str]],
+) -> tuple[bool, str]:
+    """FR-5.10: Randevu talep, onay, iptal ve otomatik düşme bildirim e-postası gönderir."""
+    safe_name = html.escape(recipient_name or "Değerli Kullanıcımız")
+    safe_heading = html.escape(heading)
+    safe_intro = html.escape(intro)
+    rows_html = "".join(
+        f"<tr><td style='padding:6px 10px;border:1px solid #e2e8f0;background:#f8fafc;font-weight:600;width:38%;'>{html.escape(k)}</td>"
+        f"<td style='padding:6px 10px;border:1px solid #e2e8f0;'>{html.escape(v)}</td></tr>"
+        for k, v in details
+    )
+    details_txt = "\n".join(f"- {k}: {v}" for k, v in details)
+    text_body = (
+        f"Merhaba {recipient_name},\n\n"
+        f"{heading}\n{intro}\n\n"
+        f"{details_txt}\n\n"
+        f"GİB e-Emlak Platformu\n"
+    )
+    html_body = f"""
+    <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:14px;background:#ffffff;color:#0f172a;">
+      <div style="font-size:18px;font-weight:800;color:#e11d48;margin-bottom:10px;">GİB e-Emlak</div>
+      <h2 style="margin:0 0 8px;font-size:17px;">{safe_heading}</h2>
+      <p style="font-size:14px;line-height:1.6;margin:0 0 14px;">Merhaba <strong>{safe_name}</strong>, {safe_intro}</p>
+      <table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:14px;">{rows_html}</table>
+      <p style="font-size:12px;color:#64748b;margin:0;">Bu e-posta GİB e-Emlak Platformu randevu bildirim sistemi (FR-5.10) tarafından otomatik gönderilmiştir.</p>
+    </div>
+    """
+    return send_email_message(
+        to_email=to_email, subject=subject, html_body=html_body, text_body=text_body
+    )

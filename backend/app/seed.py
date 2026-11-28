@@ -53,6 +53,7 @@ def _apply_schema_migrations() -> None:
         conn.execute(text("ALTER TABLE appointments ADD COLUMN IF NOT EXISTS cancelled_by VARCHAR(20)"))
         conn.execute(text("ALTER TABLE appointments ADD COLUMN IF NOT EXISTS cancel_reason TEXT"))
         conn.execute(text("ALTER TABLE appointments ADD COLUMN IF NOT EXISTS cancel_ack_dismissed BOOLEAN DEFAULT FALSE"))
+        conn.execute(text("ALTER TABLE appointments ALTER COLUMN customer_id DROP NOT NULL"))
         conn.execute(text("ALTER TABLE blocked_slots ADD COLUMN IF NOT EXISTS advisor_name VARCHAR(120) DEFAULT 'Selim Karahan'"))
 
 

@@ -1,11 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Building2,
+  Calendar,
   ChevronLeft,
   ChevronRight,
   Edit3,
   ExternalLink,
   Eye,
   EyeOff,
+  FileText,
   Mail,
   MapPin,
   Phone,
@@ -19,6 +22,7 @@ import { ApiError } from '../api/client';
 import {
   createCustomer,
   deleteCustomer,
+  fetchCustomerDetail,
   fetchCustomerMatches,
   fetchCustomers,
   updateCustomer,
@@ -32,22 +36,34 @@ import {
   Modal,
   Select,
   Tabs,
+  type BadgeVariant,
 } from '../components/core';
 import { PageContainer } from '../components/layout';
 import { formatPriceTL, getPropertyGallery } from '../lib/utils';
 import type {
   CustomerCategoryCounts,
   CustomerDemand,
+  CustomerDetailRecord,
   CustomerMatchItem,
+  CustomerOwnedProperty,
   CustomerRecord,
   CustomerType,
+  HeatingType,
+  ListingType,
   PropertyRecord,
+  PropertyStatus,
+  PropertyType,
   UserSession,
 } from '../types';
 import {
+  formatAppointmentPurposeLabel,
+  formatAppointmentStatusLabel,
+  formatAppointmentTypeLabel,
   formatCustomerTypeLabel,
+  formatDateTimeTR,
   formatDigitsOnly,
   formatListingTypeLabel,
+  formatPropertyStatusLabel,
   formatPropertyTypeLabel,
   formatTurkishPhone,
   normalizeTurkish,
@@ -69,6 +85,63 @@ const ALL_CUSTOMER_TYPES: CustomerType[] = [
   'KIRACI',
 ];
 const PAGE_SIZE = 20;
+
+function getCustomerTypeBadgeVariant(t: CustomerType): BadgeVariant {
+  switch (t) {
+    case 'ALICI':
+      return 'primary';
+    case 'SATICI':
+      return 'verified';
+    case 'KIRALAYAN':
+      return 'warning';
+    case 'KIRACI':
+    default:
+      return 'neutral';
+  }
+}
+
+function toPropertyRecord(
+  p: CustomerOwnedProperty,
+  customer: CustomerDetailRecord,
+  fallbackAgencyId: number,
+): PropertyRecord {
+  return {
+    id: p.id,
+    agency_id: customer.agency_id ?? fallbackAgencyId,
+    owner_customer_id: customer.id,
+    title: p.title,
+    listing_type: p.listing_type as ListingType,
+    property_type: p.property_type as PropertyType,
+    gross_sqm: p.gross_sqm,
+    net_sqm: p.net_sqm,
+    room_count: p.room_count,
+    floor_number: p.floor_number,
+    building_floors: p.building_floors,
+    heating_type: p.heating_type as HeatingType,
+    price: p.price,
+    city: p.city,
+    district: p.district,
+    neighborhood: p.neighborhood,
+    address_detail: '',
+    agent_description: '',
+    status: p.status as PropertyStatus,
+    is_owner_id_verified: p.is_owner_id_verified,
+    image_url: p.image_url,
+    images: p.images,
+    building_age: p.building_age,
+    bathroom_count: p.bathroom_count,
+    is_credit_eligible: p.is_credit_eligible,
+    is_furnished: p.is_furnished,
+    deed_status: p.deed_status,
+    usage_status: p.usage_status,
+    features: p.features,
+    advisor_name: p.advisor_name,
+    latitude: p.latitude,
+    longitude: p.longitude,
+    created_at: p.created_at,
+    owner: null,
+  };
+}
 
 /**
  * Ortalanmış Modal kullanan Müşteri Yönetimi sayfası.
@@ -134,6 +207,13 @@ export function CustomersPage({
   const [matchLoading, setMatchLoading] = useState(false);
   const [matchItems, setMatchItems] = useState<CustomerMatchItem[]>([]);
   const [matchError, setMatchError] = useState<string | null>(null);
+
+  // Müşteri Detay Modalı (FR-2.8 / UC-5.5)
+  const [detailModalOpen, setDetailModalOpen] = useState(false);
+  const [detailCustomer, setDetailCustomer] =
+    useState<CustomerDetailRecord | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
 
   const loadCustomers = async () => {
     try {
@@ -257,6 +337,23 @@ export function CustomersPage({
       );
     } finally {
       setMatchLoading(false);
+    }
+  };
+
+  const openCustomerDetail = async (c: CustomerRecord) => {
+    setDetailModalOpen(true);
+    setDetailCustomer(null);
+    setDetailError(null);
+    setDetailLoading(true);
+    try {
+      const res = await fetchCustomerDetail(c.id);
+      setDetailCustomer(res.customer);
+    } catch (err) {
+      setDetailError(
+        err instanceof Error ? err.message : 'Müşteri detayları yüklenemedi.',
+      );
+    } finally {
+      setDetailLoading(false);
     }
   };
 
@@ -431,6 +528,7 @@ export function CustomersPage({
             options={[
               { value: 'created_at:desc', label: 'Sırala: En Yeni' },
               { value: 'name:asc', label: 'Ad Soyad (A-Z)' },
+              { value: 'type:asc', label: 'Müşteri Tipi' },
               { value: 'property_count:desc', label: 'Mülk Sayısı' },
             ]}
           />
@@ -492,23 +590,49 @@ export function CustomersPage({
                       }}
                     >
                       {types.map((t) => (
-                        <Badge key={t} variant="primary">
+                        <Badge key={t} variant={getCustomerTypeBadgeVariant(t)}>
                           {formatCustomerTypeLabel(t)}
                         </Badge>
                       ))}
+                      {c.property_count > 0 && (
+                        <Badge
+                          variant="neutral"
+                          icon={<Building2 size={11} />}
+                        >
+                          {c.property_count} Mülk
+                        </Badge>
+                      )}
                     </div>
                   </div>
                 </div>
 
-                <Button
-                  variant="outline"
-                  size="sm"
-                  pill
-                  leftIcon={<Edit3 size={13} />}
-                  onClick={() => openEditCustomer(c)}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    flexWrap: 'wrap',
+                  }}
                 >
-                  Düzenle
-                </Button>
+                  <Button
+                    variant="outline-primary"
+                    size="sm"
+                    pill
+                    leftIcon={<FileText size={13} />}
+                    onClick={() => void openCustomerDetail(c)}
+                  >
+                    Detay
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    pill
+                    leftIcon={<Edit3 size={13} />}
+                    onClick={() => openEditCustomer(c)}
+                  >
+                    Düzenle
+                  </Button>
+                </div>
               </div>
 
               <div
@@ -1204,6 +1328,411 @@ export function CustomersPage({
                 </Card>
               );
             })}
+        </div>
+      </Modal>
+
+      {/* Müşteri Detay Modalı (FR-2.8 / UC-5.5) */}
+      <Modal
+        isOpen={detailModalOpen}
+        onClose={() => setDetailModalOpen(false)}
+        title={
+          detailCustomer
+            ? `Müşteri Detayı — ${detailCustomer.full_name}`
+            : 'Müşteri Detayı'
+        }
+        size="lg"
+        footer={
+          <Button
+            variant="outline"
+            pill
+            onClick={() => setDetailModalOpen(false)}
+          >
+            Kapat
+          </Button>
+        }
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          {detailLoading && (
+            <div
+              style={{
+                padding: '24px',
+                textAlign: 'center',
+                color: 'var(--color-text-muted)',
+                fontSize: '13.5px',
+              }}
+            >
+              Müşteri bilgileri yükleniyor...
+            </div>
+          )}
+
+          {detailError && (
+            <div
+              style={{
+                padding: '12px',
+                borderRadius: '10px',
+                backgroundColor: 'var(--color-danger-bg)',
+                color: 'var(--color-danger-text)',
+                fontSize: '13px',
+                fontWeight: 600,
+              }}
+            >
+              {detailError}
+            </div>
+          )}
+
+          {!detailLoading && !detailError && detailCustomer && (
+            <>
+              {/* Temel Bilgiler */}
+              <div
+                style={{
+                  padding: '14px',
+                  borderRadius: '12px',
+                  backgroundColor: 'var(--color-bg-surface-alt)',
+                  border: '1px solid var(--color-border-subtle)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '12px',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <Avatar name={detailCustomer.full_name} size="md" />
+                  <div style={{ minWidth: 0, flex: '1 1 180px' }}>
+                    <div style={{ fontWeight: 800, fontSize: '16px' }}>
+                      {detailCustomer.full_name}
+                    </div>
+                    <div
+                      style={{
+                        marginTop: '5px',
+                        display: 'flex',
+                        gap: '6px',
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      {(detailCustomer.customer_types &&
+                      detailCustomer.customer_types.length > 0
+                        ? detailCustomer.customer_types
+                        : [detailCustomer.customer_type]
+                      ).map((t) => (
+                        <Badge key={t} variant={getCustomerTypeBadgeVariant(t)}>
+                          {formatCustomerTypeLabel(t)}
+                        </Badge>
+                      ))}
+                      {detailCustomer.property_count > 0 && (
+                        <Badge
+                          variant="neutral"
+                          icon={<Building2 size={11} />}
+                        >
+                          {detailCustomer.property_count} Mülk
+                        </Badge>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns:
+                      'repeat(auto-fit, minmax(min(100%, 200px), 1fr))',
+                    gap: '8px',
+                    fontSize: '13px',
+                    color: 'var(--color-text-body)',
+                  }}
+                >
+                  <div
+                    style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+                  >
+                    <Phone size={13} color="var(--color-primary)" />
+                    <span>{detailCustomer.mobile_phone}</span>
+                  </div>
+                  {detailCustomer.email && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                      }}
+                    >
+                      <Mail size={13} color="var(--color-text-muted)" />
+                      <span style={{ wordBreak: 'break-all' }}>
+                        {detailCustomer.email}
+                      </span>
+                    </div>
+                  )}
+                  {detailCustomer.tc_identity_no && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                      }}
+                    >
+                      <ShieldCheck size={13} color="var(--color-whatsapp)" />
+                      <span>
+                        T.C. Kimlik:{' '}
+                        {detailCustomer.tc_identity_masked ||
+                          (detailCustomer.tc_identity_no.length === 11
+                            ? `${detailCustomer.tc_identity_no.slice(0, 3)}******${detailCustomer.tc_identity_no.slice(-2)}`
+                            : detailCustomer.tc_identity_no)}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {detailCustomer.notes && (
+                  <div
+                    style={{
+                      fontSize: '12.5px',
+                      color: 'var(--color-text-muted)',
+                      borderTop: '1px solid var(--color-border-subtle)',
+                      paddingTop: '8px',
+                    }}
+                  >
+                    <strong>Danışman Notu:</strong> {detailCustomer.notes}
+                  </div>
+                )}
+              </div>
+
+              {/* Sahip Olduğu İlanlar (owned_properties) */}
+              <div>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    fontWeight: 700,
+                    fontSize: '14px',
+                    marginBottom: '8px',
+                  }}
+                >
+                  <Building2 size={15} color="var(--color-primary)" />
+                  <span>
+                    Kayıtlı Mülkler ({detailCustomer.owned_properties.length})
+                  </span>
+                </div>
+                {detailCustomer.owned_properties.length === 0 ? (
+                  <div
+                    style={{
+                      padding: '12px',
+                      borderRadius: '10px',
+                      backgroundColor: 'var(--color-bg-surface-alt)',
+                      fontSize: '12.5px',
+                      color: 'var(--color-text-muted)',
+                    }}
+                  >
+                    Bu müşteriye bağlı mülk kaydı bulunmuyor.
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px',
+                    }}
+                  >
+                    {detailCustomer.owned_properties.map((p) => (
+                      <Card
+                        key={p.id}
+                        padding="sm"
+                        style={{
+                          cursor: onSelectProperty ? 'pointer' : 'default',
+                        }}
+                        onClick={() => {
+                          if (onSelectProperty) {
+                            setDetailModalOpen(false);
+                            onSelectProperty(
+                              toPropertyRecord(p, detailCustomer, agencyId),
+                            );
+                          }
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '10px',
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <div style={{ minWidth: 0, flex: '1 1 200px' }}>
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '6px',
+                                flexWrap: 'wrap',
+                              }}
+                            >
+                              <span
+                                style={{ fontWeight: 700, fontSize: '13.5px' }}
+                              >
+                                {p.title}
+                              </span>
+                              <Badge variant="neutral">
+                                {formatPropertyStatusLabel(p.status)}
+                              </Badge>
+                            </div>
+                            <div
+                              style={{
+                                fontSize: '12px',
+                                color: 'var(--color-text-muted)',
+                                marginTop: '3px',
+                              }}
+                            >
+                              {p.district} / {p.city} •{' '}
+                              {formatListingTypeLabel(p.listing_type)}{' '}
+                              {formatPropertyTypeLabel(p.property_type)} •{' '}
+                              {p.room_count} • {p.gross_sqm} m²
+                            </div>
+                          </div>
+                          <div
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '8px',
+                            }}
+                          >
+                            <span
+                              style={{
+                                fontWeight: 800,
+                                fontSize: '14px',
+                                color: 'var(--color-primary)',
+                              }}
+                            >
+                              {formatPriceTL(p.price)}
+                            </span>
+                            {onSelectProperty && (
+                              <ExternalLink
+                                size={14}
+                                color="var(--color-text-muted)"
+                              />
+                            )}
+                          </div>
+                        </div>
+                      </Card>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Randevular ve Görüşme Notları (appointments) */}
+              <div>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    fontWeight: 700,
+                    fontSize: '14px',
+                    marginBottom: '8px',
+                  }}
+                >
+                  <Calendar size={15} color="var(--color-primary)" />
+                  <span>
+                    Randevular ve Görüşme Notları (
+                    {detailCustomer.appointments.length})
+                  </span>
+                </div>
+                {detailCustomer.appointments.length === 0 ? (
+                  <div
+                    style={{
+                      padding: '12px',
+                      borderRadius: '10px',
+                      backgroundColor: 'var(--color-bg-surface-alt)',
+                      fontSize: '12.5px',
+                      color: 'var(--color-text-muted)',
+                    }}
+                  >
+                    Bu müşteriye ait randevu kaydı bulunmuyor.
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px',
+                    }}
+                  >
+                    {detailCustomer.appointments.map((appt) => (
+                      <div
+                        key={appt.id}
+                        style={{
+                          padding: '10px 12px',
+                          borderRadius: '10px',
+                          backgroundColor: 'var(--color-bg-surface-alt)',
+                          border: '1px solid var(--color-border-subtle)',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '4px',
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '8px',
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <span style={{ fontWeight: 700, fontSize: '13px' }}>
+                            {formatDateTimeTR(appt.start_time)}
+                          </span>
+                          <Badge
+                            variant={
+                              appt.status === 'TAMAMLANDI'
+                                ? 'verified'
+                                : appt.status === 'ONAY_BEKLIYOR'
+                                  ? 'warning'
+                                  : appt.status === 'AKTIF'
+                                    ? 'primary'
+                                    : 'neutral'
+                            }
+                          >
+                            {formatAppointmentStatusLabel(appt.status)}
+                          </Badge>
+                        </div>
+                        <div
+                          style={{
+                            fontSize: '12.5px',
+                            color: 'var(--color-text-body)',
+                          }}
+                        >
+                          {appt.property_title ||
+                            formatAppointmentPurposeLabel(appt.purpose)}{' '}
+                          •{' '}
+                          <span style={{ color: 'var(--color-text-muted)' }}>
+                            {formatAppointmentTypeLabel(appt.appointment_type)}
+                          </span>
+                        </div>
+                        {appt.meeting_notes && (
+                          <div
+                            style={{
+                              fontSize: '12px',
+                              color: 'var(--color-text-muted)',
+                              marginTop: '2px',
+                              paddingTop: '4px',
+                              borderTop: '1px dashed var(--color-border-subtle)',
+                            }}
+                          >
+                            <strong>Görüşme Notu:</strong> {appt.meeting_notes}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
         </div>
       </Modal>
     </PageContainer>

@@ -307,6 +307,32 @@ def _matches_search(item: dict, raw_search: str) -> bool:
     return False
 
 
+def _assert_customer_access(
+    current_user: User, customer: Customer, db: Session
+) -> None:
+    """NFR-2.1 / BR-2.1: Ajan yalnızca kendi ajansına ait veya kendi ajansından randevusu olan müşterilere erişebilir."""
+    if (
+        customer.agency_id is not None
+        and current_user.agency_id is not None
+        and int(customer.agency_id) == int(current_user.agency_id)
+    ):
+        return
+    has_appt = db.scalar(
+        select(Appointment.id)
+        .where(
+            Appointment.agency_id == current_user.agency_id,
+            Appointment.customer_id == customer.id,
+        )
+        .limit(1)
+    )
+    if has_appt is not None:
+        return
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Bu müşteri kaydına erişim yetkiniz bulunmamaktadır.",
+    )
+
+
 @router.get("")
 def list_customers(
     agency_id: int | None = None,
@@ -326,24 +352,15 @@ def list_customers(
     base_stmt = select(Customer)
     if effective_agency_id is not None:
         appt_cust_ids = select(Appointment.customer_id).where(
-            Appointment.agency_id == effective_agency_id
+            Appointment.agency_id == effective_agency_id,
+            Appointment.customer_id.is_not(None),
         )
-        if effective_agency_id == 1:
-            base_stmt = base_stmt.where(
-                or_(
-                    Customer.agency_id == effective_agency_id,
-                    Customer.agency_id.is_(None),
-                    Customer.id.in_(appt_cust_ids),
-                    Customer.source.in_(["SELF_KAYIT", "ONLINE_RANDEVU"]),
-                )
+        base_stmt = base_stmt.where(
+            or_(
+                Customer.agency_id == effective_agency_id,
+                Customer.id.in_(appt_cust_ids),
             )
-        else:
-            base_stmt = base_stmt.where(
-                or_(
-                    Customer.agency_id == effective_agency_id,
-                    Customer.id.in_(appt_cust_ids),
-                )
-            )
+        )
 
     scoped_customers = db.scalars(base_stmt).all()
 
@@ -414,8 +431,7 @@ def get_customer_detail(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Müşteri kaydı bulunamadı.",
         )
-    if customer.agency_id is not None:
-        assert_agency_access(current_user, customer.agency_id)
+    _assert_customer_access(current_user, customer, db)
 
     properties = db.scalars(
         select(Property)
@@ -538,8 +554,7 @@ def update_customer(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Güncellenecek müşteri kaydı bulunamadı.",
         )
-    if customer.agency_id is not None:
-        assert_agency_access(current_user, customer.agency_id)
+    _assert_customer_access(current_user, customer, db)
 
     cleaned = _validate_customer_fields(
         first_name=payload.first_name,
@@ -591,8 +606,7 @@ def delete_customer(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Silinecek müşteri kaydı bulunamadı.",
         )
-    if customer.agency_id is not None:
-        assert_agency_access(current_user, customer.agency_id)
+    _assert_customer_access(current_user, customer, db)
 
     owned_count = (
         db.scalar(
@@ -616,6 +630,14 @@ def delete_customer(
     ).all()
     for u in linked_users:
         u.customer_id = None
+
+    # BR-6.5: Silinen müşterinin geçmiş randevularını anonim olarak koru
+    linked_appts = db.scalars(
+        select(Appointment).where(Appointment.customer_id == customer.id)
+    ).all()
+    for appt in linked_appts:
+        appt.customer_id = None
+    db.flush()
 
     full_name = f"{customer.first_name} {customer.last_name}".strip()
     db.delete(customer)
@@ -641,8 +663,7 @@ def match_customer_properties(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Müşteri kaydı bulunamadı.",
         )
-    if customer.agency_id is not None:
-        assert_agency_access(current_user, customer.agency_id)
+    _assert_customer_access(current_user, customer, db)
 
     types_list = _get_customer_types(customer)
     allowed_listing_types: set[str] = set()

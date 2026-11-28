@@ -286,6 +286,7 @@ export interface PropertyRecord {
   latitude?: number;
   longitude?: number;
   created_at: string;
+  status_changed_at?: string;
   owner: PropertyOwnerSummary | null;
   agency?: PropertyAgencySummary | null;
 }

@@ -228,6 +228,16 @@ export function buildPropertyPrintSheetUrl(
   return `/api/properties/${propertyId}/print-sheet?${qs.toString()}`;
 }
 
+export function buildBulkPropertyPrintSheetUrl(
+  propertyIds: number[],
+  autoPrint = true,
+): string {
+  const qs = new URLSearchParams();
+  qs.set('ids', propertyIds.join(','));
+  qs.set('auto_print', autoPrint ? '1' : '0');
+  return `/api/properties/bulk-print-sheet?${qs.toString()}`;
+}
+
 export interface AiCriterionChip {
   key: string;
   label: string;

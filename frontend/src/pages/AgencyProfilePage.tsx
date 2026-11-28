@@ -21,6 +21,11 @@ import {
 } from '../api/agencies';
 import { ApiError } from '../api/client';
 import {
+  fetchDistricts,
+  fetchNeighborhoods,
+  fetchProvinces,
+} from '../api/locations';
+import {
   Avatar,
   Badge,
   Button,
@@ -36,7 +41,7 @@ import {
   toggleAdvisorOfficePermission,
   type AgencyAdvisor,
 } from '../lib/advisors';
-import type { AgencyRecord, UserSession } from '../types';
+import type { AgencyRecord, LocationOption, UserSession } from '../types';
 import {
   formatDigitsOnly,
   formatTurkishPhone,
@@ -82,6 +87,9 @@ export function AgencyProfilePage({
   const [city, setCity] = useState('Ankara');
   const [district, setDistrict] = useState('Çankaya');
   const [neighborhood, setNeighborhood] = useState('Kızılırmak Mah.');
+  const [provinces, setProvinces] = useState<LocationOption[]>([]);
+  const [districts, setDistricts] = useState<LocationOption[]>([]);
+  const [neighborhoods, setNeighborhoods] = useState<LocationOption[]>([]);
   const [address, setAddress] = useState('');
   const [logoUrl, setLogoUrl] = useState('');
   const [logoUploading, setLogoUploading] = useState(false);
@@ -132,6 +140,90 @@ export function AgencyProfilePage({
         .catch(() => {});
     }
   }, [agencyId]);
+
+  useEffect(() => {
+    void fetchProvinces()
+      .then((res) => setProvinces(res.provinces))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!city || provinces.length === 0) {
+      setDistricts([]);
+      return;
+    }
+    const matched = provinces.find(
+      (p) =>
+        p.name.toLocaleLowerCase('tr-TR') === city.toLocaleLowerCase('tr-TR'),
+    );
+    if (!matched) {
+      setDistricts([]);
+      return;
+    }
+    let active = true;
+    void fetchDistricts(matched.id)
+      .then((res) => {
+        if (active) setDistricts(res.districts);
+      })
+      .catch(() => {
+        if (active) setDistricts([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [provinces, city]);
+
+  useEffect(() => {
+    if (!district || districts.length === 0) {
+      setNeighborhoods([]);
+      return;
+    }
+    const matched = districts.find(
+      (d) =>
+        d.name.toLocaleLowerCase('tr-TR') ===
+        district.toLocaleLowerCase('tr-TR'),
+    );
+    if (!matched) {
+      setNeighborhoods([]);
+      return;
+    }
+    let active = true;
+    void fetchNeighborhoods(matched.id)
+      .then((res) => {
+        if (active) setNeighborhoods(res.neighborhoods);
+      })
+      .catch(() => {
+        if (active) setNeighborhoods([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [districts, district]);
+
+  const provinceOptions = provinces.map((p) => ({
+    value: p.name,
+    label: p.name,
+  }));
+  if (city && !provinceOptions.some((o) => o.value === city)) {
+    provinceOptions.unshift({ value: city, label: city });
+  }
+  const districtOptions = districts.map((d) => ({
+    value: d.name,
+    label: d.name,
+  }));
+  if (district && !districtOptions.some((o) => o.value === district)) {
+    districtOptions.unshift({ value: district, label: district });
+  }
+  const neighborhoodOptions = neighborhoods.map((n) => ({
+    value: n.name,
+    label: n.name,
+  }));
+  if (
+    neighborhood &&
+    !neighborhoodOptions.some((o) => o.value === neighborhood)
+  ) {
+    neighborhoodOptions.unshift({ value: neighborhood, label: neighborhood });
+  }
 
   const handleApprovePendingAgency = async (targetId: number) => {
     setApprovingId(targetId);
@@ -626,10 +718,47 @@ export function AgencyProfilePage({
                   }
                 />
                 <Input
-                  label="İl / İlçe / Mahalle"
-                  value={`${city} / ${district} / ${neighborhood}`}
+                  label="TTBS Yetki Belge No"
+                  value={agency?.ttbs_document_no ?? ''}
+                  disabled
+                  onChange={() => {}}
+                />
+                <Select
+                  label="İl"
+                  value={city}
                   disabled={!hasOfficeManagePermission}
-                  onChange={(e) => setNeighborhood(e.target.value)}
+                  placeholder="İl seçiniz..."
+                  error={fieldErrors.city}
+                  options={provinceOptions}
+                  onChange={(nextCity) => {
+                    setCity(nextCity);
+                    setDistrict('');
+                    setNeighborhood('');
+                    setDistricts([]);
+                    setNeighborhoods([]);
+                  }}
+                />
+                <Select
+                  label="İlçe"
+                  value={district}
+                  disabled={!hasOfficeManagePermission || !city}
+                  placeholder="İlçe seçiniz..."
+                  error={fieldErrors.district}
+                  options={districtOptions}
+                  onChange={(nextDistrict) => {
+                    setDistrict(nextDistrict);
+                    setNeighborhood('');
+                    setNeighborhoods([]);
+                  }}
+                />
+                <Select
+                  label="Mahalle"
+                  value={neighborhood}
+                  disabled={!hasOfficeManagePermission || !district}
+                  placeholder="Mahalle seçiniz..."
+                  error={fieldErrors.neighborhood}
+                  options={neighborhoodOptions}
+                  onChange={setNeighborhood}
                 />
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
                   <span style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--color-text-body)' }}>

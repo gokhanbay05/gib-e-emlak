@@ -386,6 +386,10 @@ export function CalendarPage({ session, onNotify }: CalendarPageProps) {
   };
 
   const handleCreateBlockedRange = async () => {
+    if (blockDate < todayKey) {
+      onNotify('Geçmiş bir tarih için saat aralığı kapatılamaz.');
+      return;
+    }
     const startH = Number(blockStartHour.split(':')[0]);
     const endH = Number(blockEndHour.split(':')[0]);
     if (endH <= startH) {
@@ -537,7 +541,8 @@ export function CalendarPage({ session, onNotify }: CalendarPageProps) {
             pill
             leftIcon={<Plus size={15} />}
             onClick={() => {
-              setBlockDate(toDateKey(cursorDate));
+              const targetKey = toDateKey(cursorDate);
+              setBlockDate(targetKey < todayKey ? todayKey : targetKey);
               setBlockModalOpen(true);
             }}
           >
@@ -711,7 +716,7 @@ export function CalendarPage({ session, onNotify }: CalendarPageProps) {
                       isClosedDay && 'is-weekend',
                     )}
                     onClick={() => {
-                      setBlockDate(key);
+                      setBlockDate(key < todayKey ? todayKey : key);
                       setBlockModalOpen(true);
                     }}
                   >
@@ -1102,6 +1107,7 @@ export function CalendarPage({ session, onNotify }: CalendarPageProps) {
           <Input
             label="Tarih"
             type="date"
+            min={todayKey}
             value={blockDate}
             onChange={(e) => setBlockDate(e.target.value)}
           />

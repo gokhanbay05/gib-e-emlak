@@ -70,6 +70,15 @@ function escapeCsvCell(val: unknown): string {
   return s;
 }
 
+function escapeHtml(val: unknown): string {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 /**
  * Modül 6: Raporlama & Analitik.
  * - Maks 12 aylık tarih aralığı filtresi (UC-6.1)
@@ -187,7 +196,9 @@ export function ReportsPage({ session }: ReportsPageProps) {
   const soldProperties = useMemo(
     () =>
       properties.filter(
-        (p) => p.status === 'SATILDI' && inSelectedRange(p.created_at),
+        (p) =>
+          p.status === 'SATILDI' &&
+          inSelectedRange(p.status_changed_at || p.created_at),
       ),
     [properties, startDate, endDate],
   );
@@ -195,7 +206,9 @@ export function ReportsPage({ session }: ReportsPageProps) {
   const rentedProperties = useMemo(
     () =>
       properties.filter(
-        (p) => p.status === 'KIRALANDI' && inSelectedRange(p.created_at),
+        (p) =>
+          p.status === 'KIRALANDI' &&
+          inSelectedRange(p.status_changed_at || p.created_at),
       ),
     [properties, startDate, endDate],
   );
@@ -205,10 +218,51 @@ export function ReportsPage({ session }: ReportsPageProps) {
     [soldProperties, rentedProperties],
   );
 
+  const propertiesInRange = useMemo(
+    () => properties.filter((p) => inSelectedRange(p.created_at)),
+    [properties, startDate, endDate],
+  );
+
   const newCustomersInRange = useMemo(
     () => customers.filter((c) => inSelectedRange(c.created_at)),
     [customers, startDate, endDate],
   );
+
+  const customerTypeBreakdown = useMemo(() => {
+    const types = ['ALICI', 'SATICI', 'KIRALAYAN', 'KIRACI'] as const;
+    const total = Math.max(1, customerCounts.ALL || customers.length);
+    return types.map((t) => {
+      const totalCount =
+        customerCounts[t] ??
+        customers.filter((c) => {
+          const list =
+            c.customer_types && c.customer_types.length > 0
+              ? c.customer_types
+              : [c.customer_type];
+          return list.includes(t);
+        }).length;
+      const newInPeriod = newCustomersInRange.filter((c) => {
+        const list =
+          c.customer_types && c.customer_types.length > 0
+            ? c.customer_types
+            : [c.customer_type];
+        return list.includes(t);
+      }).length;
+      return {
+        type: t,
+        label: formatCustomerTypeLabel(t),
+        totalCount,
+        newInPeriod,
+        pct: Math.round((totalCount / total) * 100),
+      };
+    });
+  }, [customers, customerCounts, newCustomersInRange]);
+
+  const hasAnyRecordInRange =
+    closedDeals.length > 0 ||
+    propertiesInRange.length > 0 ||
+    appointments.length > 0 ||
+    newCustomersInRange.length > 0;
 
   const totalSaleVolume = useMemo(
     () =>
@@ -367,14 +421,26 @@ export function ReportsPage({ session }: ReportsPageProps) {
       ['Mülk Görme / Listeleme Randevu', `${appointmentBreakdown.gosterim} / ${appointmentBreakdown.listeleme}`],
       [],
       ['SATILAN & KİRALANAN İLANLAR'],
-      ['İlan No', 'Başlık', 'İşlem', 'Tür', 'İl/İlçe', 'Fiyat (TL)', 'Durum'],
+      [
+        'İlan No',
+        'Başlık',
+        'Mülk Sahibi',
+        'İşlem',
+        'Tür',
+        'İl/İlçe',
+        'Fiyat (TL)',
+        'İşlem Tarihi',
+        'Durum',
+      ],
       ...closedDeals.map((p) => [
         `#${p.id}`,
         p.title,
+        p.owner?.full_name || '-',
         formatListingTypeLabel(p.listing_type),
         formatPropertyTypeLabel(p.property_type),
         `${p.district}/${p.city}`,
         String(p.price),
+        formatDateTR(p.status_changed_at || p.created_at),
         formatPropertyStatusLabel(p.status),
       ]),
       [],
@@ -407,9 +473,11 @@ export function ReportsPage({ session }: ReportsPageProps) {
     if (!w) return;
     const ag = session.agency;
     const logoHtml = ag?.logo_url
-      ? `<img src="${ag.logo_url}" style="width:56px;height:56px;object-fit:cover;border-radius:8px;border:1px solid #cbd5e1;" />`
+      ? `<img src="${escapeHtml(ag.logo_url)}" style="width:56px;height:56px;object-fit:cover;border-radius:8px;border:1px solid #cbd5e1;" />`
       : '';
-    const html = `<!DOCTYPE html><html lang="tr"><head><meta charset="UTF-8"/><title>Performans Raporu (${startDate} - ${endDate})</title>
+    const safeStart = escapeHtml(startDate);
+    const safeEnd = escapeHtml(endDate);
+    const html = `<!DOCTYPE html><html lang="tr"><head><meta charset="UTF-8"/><title>Performans Raporu (${safeStart} - ${safeEnd})</title>
       <style>
         @page { size: A4; margin: 14mm; }
         body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; color: #0f172a; margin: 0; padding: 16px; }
@@ -427,33 +495,33 @@ export function ReportsPage({ session }: ReportsPageProps) {
         <div style="display:flex;align-items:center;gap:12px;">
           ${logoHtml}
           <div>
-            <div style="font-size:17px;font-weight:800;">${ag?.name || 'Emlak Ofisi'}</div>
-            <div style="font-size:12px;color:#475569;">TTBS: ${ag?.ttbs_document_no || '-'} · Yetkili: ${ag?.authorized_person || '-'}</div>
+            <div style="font-size:17px;font-weight:800;">${escapeHtml(ag?.name || 'Emlak Ofisi')}</div>
+            <div style="font-size:12px;color:#475569;">TTBS: ${escapeHtml(ag?.ttbs_document_no || '-')} · Yetkili: ${escapeHtml(ag?.authorized_person || '-')}</div>
           </div>
         </div>
         <div style="text-align:right;font-size:12px;">
           <strong>PERFORMANS & ANALİTİK RAPORU</strong><br/>
-          Dönem: ${startDate} — ${endDate}
+          Dönem: ${safeStart} — ${safeEnd}
         </div>
       </div>
       <div class="kpi-grid">
-        <div class="kpi"><div class="l">Aktif / Toplam Portföy</div><div class="v">${counts.AKTIF} / ${counts.ALL}</div></div>
-        <div class="kpi"><div class="l">Satılan / Kiralanan</div><div class="v">${soldProperties.length} / ${rentedProperties.length}</div></div>
-        <div class="kpi"><div class="l">Kayıtlı / Yeni Müşteri</div><div class="v">${customerCounts.ALL} / ${newCustomersInRange.length}</div></div>
-        <div class="kpi"><div class="l">Dönem Randevuları</div><div class="v">${calendarCounts.total_appointments}</div></div>
+        <div class="kpi"><div class="l">Aktif / Toplam Portföy</div><div class="v">${escapeHtml(counts.AKTIF)} / ${escapeHtml(counts.ALL)}</div></div>
+        <div class="kpi"><div class="l">Satılan / Kiralanan</div><div class="v">${escapeHtml(soldProperties.length)} / ${escapeHtml(rentedProperties.length)}</div></div>
+        <div class="kpi"><div class="l">Kayıtlı / Yeni Müşteri</div><div class="v">${escapeHtml(customerCounts.ALL)} / ${escapeHtml(newCustomersInRange.length)}</div></div>
+        <div class="kpi"><div class="l">Dönem Randevuları</div><div class="v">${escapeHtml(calendarCounts.total_appointments)}</div></div>
       </div>
       <h3>Randevu Tipi ve Amaç Dağılımı</h3>
       <table><thead><tr><th>Fiziki</th><th>Telefon</th><th>Mülk Görme</th><th>Mülk Listeleme</th><th>Genel Danışmanlık</th></tr></thead>
-      <tbody><tr><td>${appointmentBreakdown.fiziki}</td><td>${appointmentBreakdown.telefon}</td><td>${appointmentBreakdown.gosterim}</td><td>${appointmentBreakdown.listeleme}</td><td>${appointmentBreakdown.danismanlik}</td></tr></tbody></table>
-      <h3>Satılan ve Kiralanan Mülkler (${closedDeals.length})</h3>
-      <table><thead><tr><th>No</th><th>Başlık</th><th>Konum</th><th>Fiyat</th><th>Durum</th></tr></thead>
+      <tbody><tr><td>${escapeHtml(appointmentBreakdown.fiziki)}</td><td>${escapeHtml(appointmentBreakdown.telefon)}</td><td>${escapeHtml(appointmentBreakdown.gosterim)}</td><td>${escapeHtml(appointmentBreakdown.listeleme)}</td><td>${escapeHtml(appointmentBreakdown.danismanlik)}</td></tr></tbody></table>
+      <h3>Satılan ve Kiralanan Mülkler (${escapeHtml(closedDeals.length)})</h3>
+      <table><thead><tr><th>No</th><th>Başlık</th><th>Mülk Sahibi</th><th>Konum</th><th>Fiyat</th><th>İşlem Tarihi</th><th>Durum</th></tr></thead>
       <tbody>${
         closedDeals.length === 0
-          ? '<tr><td colspan="5">Seçili dönemde satılan veya kiralanan kayıt bulunmamaktadır.</td></tr>'
+          ? '<tr><td colspan="7">Seçili dönemde satılan veya kiralanan kayıt bulunmamaktadır.</td></tr>'
           : closedDeals
               .map(
                 (p) =>
-                  `<tr><td>#${p.id}</td><td>${p.title}</td><td>${p.district}/${p.city}</td><td>${formatPriceTL(p.price)}</td><td>${formatPropertyStatusLabel(p.status)}</td></tr>`,
+                  `<tr><td>#${escapeHtml(p.id)}</td><td>${escapeHtml(p.title)}</td><td>${escapeHtml(p.owner?.full_name || '-')}</td><td>${escapeHtml(p.district)}/${escapeHtml(p.city)}</td><td>${escapeHtml(formatPriceTL(p.price))}</td><td>${escapeHtml(formatDateTR(p.status_changed_at || p.created_at))}</td><td>${escapeHtml(formatPropertyStatusLabel(p.status))}</td></tr>`,
               )
               .join('')
       }</tbody></table>
@@ -557,6 +625,24 @@ export function ReportsPage({ session }: ReportsPageProps) {
         )}
       </Card>
 
+      {/* UC-6.1: Seçili tarih aralığında kayıt yoksa belirgin bilgi banner'ı */}
+      {!rangeError && !hasAnyRecordInRange && (
+        <Card
+          padding="sm"
+          style={{
+            marginBottom: '16px',
+            backgroundColor: 'var(--color-warning-bg)',
+            borderColor: 'var(--color-warning-border)',
+            color: 'var(--color-warning-text)',
+            fontSize: '13.5px',
+            fontWeight: 600,
+          }}
+        >
+          Bu tarih aralığında kayıt bulunamadı ({startDate} — {endDate}). Farklı
+          bir dönem seçerek rapor verilerini inceleyebilirsiniz.
+        </Card>
+      )}
+
       {/* 1. Üst Tıklanabilir KPI Kartları (UI-6.2) */}
       <div
         style={{
@@ -628,8 +714,9 @@ export function ReportsPage({ session }: ReportsPageProps) {
                 style={{ fontSize: '12.5px', color: 'var(--color-text-muted)' }}
               >
                 Müşteriler ({customerCounts.ALICI} Alıcı ·{' '}
-                {customerCounts.SATICI} Satıcı · +{newCustomersInRange.length}{' '}
-                Yeni)
+                {customerCounts.SATICI} Satıcı · {customerCounts.KIRALAYAN}{' '}
+                Kiraya Veren · {customerCounts.KIRACI} Kiracı · +
+                {newCustomersInRange.length} Yeni)
               </div>
               <div style={{ fontSize: '22px', fontWeight: 800 }}>
                 {customerCounts.ALL} Kişi
@@ -677,6 +764,96 @@ export function ReportsPage({ session }: ReportsPageProps) {
           </div>
         </Card>
       </div>
+
+      {/* FR-6.6: Müşteri Tipi Dağılımı ve Dönemde Eklenen Yeni Müşteri Kırılımı */}
+      <Card padding="lg" style={{ marginBottom: '20px' }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+            flexWrap: 'wrap',
+            marginBottom: '14px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <Users size={18} color="var(--color-primary)" />
+            <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700 }}>
+              Müşteri Tipi Dağılımı &amp; Dönem Yeni Kayıtları (FR-6.6)
+            </h3>
+          </div>
+          <Badge variant="primary">
+            Dönemde +{newCustomersInRange.length} Yeni Müşteri
+          </Badge>
+        </div>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns:
+              'repeat(auto-fit, minmax(min(100%, 170px), 1fr))',
+            gap: '12px',
+          }}
+        >
+          {customerTypeBreakdown.map((item) => (
+            <div
+              key={item.type}
+              style={{
+                padding: '12px',
+                borderRadius: '10px',
+                backgroundColor: 'var(--color-bg-surface-alt)',
+                border: '1px solid var(--color-border-subtle)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '6px',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '6px',
+                }}
+              >
+                <span style={{ fontSize: '13px', fontWeight: 700 }}>
+                  {item.label}
+                </span>
+                <Badge variant="verified">+{item.newInPeriod} yeni</Badge>
+              </div>
+              <div style={{ fontSize: '20px', fontWeight: 800 }}>
+                {item.totalCount}{' '}
+                <span
+                  style={{
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    color: 'var(--color-text-muted)',
+                  }}
+                >
+                  (%{item.pct})
+                </span>
+              </div>
+              <div
+                style={{
+                  height: '6px',
+                  borderRadius: '999px',
+                  backgroundColor: 'var(--color-bg-muted)',
+                  overflow: 'hidden',
+                }}
+              >
+                <div
+                  style={{
+                    width: `${Math.max(item.totalCount > 0 ? 6 : 0, item.pct)}%`,
+                    height: '100%',
+                    backgroundColor: 'var(--color-primary)',
+                    borderRadius: '999px',
+                  }}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+      </Card>
 
       {/* FR-6.2 & FR-6.3: Randevu Saat Dağılımı Grafiği + Tip / Amaç Kırılımı */}
       <div className="reports-two-col-equal" style={{ marginBottom: '20px' }}>
@@ -1127,8 +1304,10 @@ export function ReportsPage({ session }: ReportsPageProps) {
                 <thead>
                   <tr style={{ borderBottom: '1px solid var(--color-border-default)', textAlign: 'left' }}>
                     <th style={{ padding: '8px' }}>İlan</th>
+                    <th style={{ padding: '8px' }}>Mülk Sahibi</th>
                     <th style={{ padding: '8px' }}>Konum</th>
                     <th style={{ padding: '8px' }}>Fiyat</th>
+                    <th style={{ padding: '8px' }}>İşlem Tarihi</th>
                     <th style={{ padding: '8px' }}>Durum</th>
                   </tr>
                 </thead>
@@ -1136,8 +1315,12 @@ export function ReportsPage({ session }: ReportsPageProps) {
                   {closedDeals.map((p) => (
                     <tr key={p.id} style={{ borderBottom: '1px solid var(--color-border-subtle)' }}>
                       <td style={{ padding: '8px', fontWeight: 600 }}>{p.title}</td>
+                      <td style={{ padding: '8px' }}>{p.owner?.full_name || '-'}</td>
                       <td style={{ padding: '8px' }}>{p.district} / {p.city}</td>
                       <td style={{ padding: '8px', fontWeight: 700 }}>{formatPriceTL(p.price)}</td>
+                      <td style={{ padding: '8px' }}>
+                        {formatDateTR(p.status_changed_at || p.created_at)}
+                      </td>
                       <td style={{ padding: '8px' }}>
                         <Badge variant="primary">{formatPropertyStatusLabel(p.status)}</Badge>
                       </td>

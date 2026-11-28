@@ -1,5 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Calendar, CheckCircle2, Phone, ShieldCheck, User } from 'lucide-react';
+import {
+  Calendar,
+  CheckCircle2,
+  ChevronDown,
+  Phone,
+  ShieldCheck,
+  User,
+} from 'lucide-react';
 import {
   createAppointment,
   fetchCalendarOverview,
@@ -54,6 +61,7 @@ export function AppointmentModal({
   onBooked,
   onRequireAuth,
 }: AppointmentModalProps) {
+  const todayIso = toIstanbulDateKey(new Date().toISOString());
   const tomorrowIso = toIstanbulDateKey(
     new Date(Date.now() + 86400000).toISOString(),
   );
@@ -157,13 +165,35 @@ export function AppointmentModal({
     return taken;
   }, [existingAppts, blockedSlots, date]);
 
-  // Seçili saat doluysa veya aralık dışındaysa ilk müsait saati otomatik seç
+  // Seçili tarih bugünse mevcut saatten önceki (veya başlamış) saatleri hesapla
+  const pastHours = useMemo(() => {
+    const past = new Set<string>();
+    if (date !== todayIso) return past;
+    const currentHour = Number(
+      toIstanbulTimeHHMM(new Date().toISOString()).slice(0, 2),
+    );
+    for (const s of timeSlots) {
+      const slotHour = Number(s.slice(0, 2));
+      if (slotHour <= currentHour) {
+        past.add(s);
+      }
+    }
+    return past;
+  }, [date, todayIso, timeSlots]);
+
+  const disabledHours = useMemo(() => {
+    const merged = new Set<string>(occupiedHours);
+    for (const s of pastHours) merged.add(s);
+    return merged;
+  }, [occupiedHours, pastHours]);
+
+  // Seçili saat dolu, geçmiş veya aralık dışındaysa ilk müsait saati otomatik seç
   useEffect(() => {
-    if (!timeSlots.includes(slot) || occupiedHours.has(slot)) {
-      const firstFree = timeSlots.find((s) => !occupiedHours.has(s));
+    if (!timeSlots.includes(slot) || disabledHours.has(slot)) {
+      const firstFree = timeSlots.find((s) => !disabledHours.has(s));
       if (firstFree) setSlot(firstFree);
     }
-  }, [occupiedHours, slot, timeSlots]);
+  }, [disabledHours, slot, timeSlots]);
 
   if (!property) return null;
 
@@ -187,6 +217,10 @@ export function AppointmentModal({
       setError(
         'Güvenlik ve sahtecilik önleme (BR-04) gereği geçerli 11 haneli T.C. Kimlik Numarası girmeniz zorunludur.',
       );
+      return;
+    }
+    if (pastHours.has(slot)) {
+      setError('Seçtiğiniz saat dilimi geçmiştedir. Lütfen ileri bir saat seçiniz.');
       return;
     }
     if (occupiedHours.has(slot)) {
@@ -285,33 +319,52 @@ export function AppointmentModal({
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
+            gridTemplateColumns:
+              'repeat(auto-fit, minmax(min(100%, 160px), 1fr))',
             gap: '12px',
           }}
         >
           <Input
             label="Randevu Tarihi"
             type="date"
-            min={tomorrowIso}
+            min={todayIso}
             value={date}
             onChange={(e) => setDate(e.target.value)}
             icon={<Calendar size={15} />}
           />
-          <Select
-            label="Saat Dilimi"
-            value={slot}
-            onChange={setSlot}
-            options={timeSlots.map((s) => {
-              const isTaken = occupiedHours.has(s);
-              const endH = String(Number(s.slice(0, 2)) + 1).padStart(2, '0');
-              return {
-                value: s,
-                label: isTaken
-                  ? `${s} - ${endH}:00 (Dolu)`
-                  : `${s} - ${endH}:00 (Müsait)`,
-              };
-            })}
-          />
+          <div className="select-container">
+            <label className="select-label">Saat Dilimi</label>
+            <div className="select-wrapper">
+              <select
+                value={slot}
+                onChange={(e) => setSlot(e.target.value)}
+                className="select-field"
+              >
+                {timeSlots.map((s) => {
+                  const isPast = pastHours.has(s);
+                  const isTaken = occupiedHours.has(s);
+                  const isDisabled = isPast || isTaken;
+                  const endH = String(Number(s.slice(0, 2)) + 1).padStart(
+                    2,
+                    '0',
+                  );
+                  const statusLabel = isPast
+                    ? 'Geçti'
+                    : isTaken
+                      ? 'Dolu'
+                      : 'Müsait';
+                  return (
+                    <option key={s} value={s} disabled={isDisabled}>
+                      {`${s} - ${endH}:00 (${statusLabel})`}
+                    </option>
+                  );
+                })}
+              </select>
+              <span className="select-chevron">
+                <ChevronDown size={15} />
+              </span>
+            </div>
+          </div>
         </div>
 
         <Select

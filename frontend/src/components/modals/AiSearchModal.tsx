@@ -211,9 +211,22 @@ export function AiSearchModal({
                     color: 'var(--color-danger-text)',
                     fontSize: '12.5px',
                     fontWeight: 600,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '10px',
+                    flexWrap: 'wrap',
                   }}
                 >
-                  {validationError}
+                  <span style={{ flex: '1 1 200px' }}>{validationError}</span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    pill
+                    onClick={onClose}
+                  >
+                    Filtreli Aramaya Geç
+                  </Button>
                 </div>
               )}
 

@@ -17,8 +17,8 @@ class Appointment(Base):
     property_id: Mapped[int | None] = mapped_column(
         ForeignKey("properties.id", ondelete="SET NULL"), nullable=True, index=True
     )
-    customer_id: Mapped[int] = mapped_column(
-        ForeignKey("customers.id", ondelete="CASCADE"), nullable=False, index=True
+    customer_id: Mapped[int | None] = mapped_column(
+        ForeignKey("customers.id", ondelete="SET NULL"), nullable=True, index=True
     )
     advisor_name: Mapped[str | None] = mapped_column(
         String(120), default="Selim Karahan", nullable=True, index=True

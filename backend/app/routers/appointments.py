@@ -4,6 +4,7 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.mailer import send_appointment_notification_email
 from app.core.security import (
     assert_agency_access,
     get_current_user,
@@ -58,6 +59,120 @@ def _parse_iso_date(value: str, param_name: str) -> date:
         ) from exc
 
 
+def _send_appointment_emails(
+    db: Session, appt: Appointment, event: str, extra_note: str = ""
+) -> None:
+    """FR-5.10: Randevu talep, onay, iptal ve otomatik düşme durumlarında ilgili taraflara e-posta gönderir."""
+    try:
+        customer = appt.customer or (
+            db.get(Customer, appt.customer_id) if appt.customer_id is not None else None
+        )
+        agency = appt.agency or db.get(Agency, appt.agency_id)
+        prop = appt.property_item or (
+            db.get(Property, appt.property_id) if appt.property_id else None
+        )
+        cust_name = (
+            f"{customer.first_name} {customer.last_name}".strip()
+            if customer
+            else "Müşteri"
+        )
+        cust_email = (customer.email or "").strip() if customer else ""
+        if not cust_email and customer:
+            linked_u = db.scalar(
+                select(User).where(User.customer_id == customer.id).limit(1)
+            )
+            if linked_u and linked_u.email:
+                cust_email = linked_u.email.strip()
+
+        agent_user = db.scalar(
+            select(User)
+            .where(
+                User.agency_id == appt.agency_id,
+                User.role == "AGENT",
+            )
+            .order_by(User.id.asc())
+            .limit(1)
+        )
+        agent_email = (agent_user.email or "").strip() if agent_user else ""
+        agent_name = appt.advisor_name or (
+            agency.authorized_person if agency else "Danışman"
+        )
+
+        tr_tz = timezone(timedelta(hours=3))
+        start_tr = _ensure_utc(appt.start_time).astimezone(tr_tz).strftime(
+            "%d.%m.%Y %H:%M"
+        )
+        details = [
+            ("Tarih / Saat (TSİ)", start_tr),
+            ("Emlak Ofisi", agency.name if agency else "-"),
+            ("Danışman", agent_name),
+            ("Müşteri", cust_name),
+            ("İlan", prop.title if prop else "Genel Görüşme"),
+            ("Görüşme Tipi", "Fiziki" if appt.appointment_type == "FIZIKI" else "Telefon / Online"),
+        ]
+        if extra_note:
+            details.append(("Açıklama", extra_note))
+
+        if event == "REQUESTED":
+            if cust_email:
+                send_appointment_notification_email(
+                    to_email=cust_email,
+                    recipient_name=cust_name,
+                    subject="GİB e-Emlak — Randevu Talebiniz Alındı (Onay Bekliyor)",
+                    heading="Randevu Talebiniz İletildi",
+                    intro="randevu talebiniz 'Onay Bekliyor' durumunda emlak ofisine iletildi.",
+                    details=details,
+                )
+            if agent_email:
+                send_appointment_notification_email(
+                    to_email=agent_email,
+                    recipient_name=agent_name,
+                    subject="GİB e-Emlak — Yeni Randevu Talebi (Onay Bekliyor)",
+                    heading="Yeni Randevu Talebi",
+                    intro="takviminize yeni bir müşteri randevu talebi geldi. Panelden onaylayabilirsiniz.",
+                    details=details,
+                )
+        elif event == "APPROVED" and cust_email:
+            send_appointment_notification_email(
+                to_email=cust_email,
+                recipient_name=cust_name,
+                subject="GİB e-Emlak — Randevunuz Onaylandı",
+                heading="Randevunuz Onaylandı",
+                intro="randevu talebiniz emlak danışmanı tarafından onaylandı.",
+                details=details,
+            )
+        elif event == "CANCELLED":
+            if cust_email:
+                send_appointment_notification_email(
+                    to_email=cust_email,
+                    recipient_name=cust_name,
+                    subject="GİB e-Emlak — Randevu İptal Bildirimi",
+                    heading="Randevunuz İptal Edildi",
+                    intro="aşağıdaki randevu kaydı iptal edilmiştir.",
+                    details=details,
+                )
+            if agent_email:
+                send_appointment_notification_email(
+                    to_email=agent_email,
+                    recipient_name=agent_name,
+                    subject="GİB e-Emlak — Randevu İptal Bildirimi",
+                    heading="Randevu İptal Edildi",
+                    intro="aşağıdaki müşteri randevusu iptal edilmiştir.",
+                    details=details,
+                )
+        elif event == "DROPPED" and cust_email:
+            send_appointment_notification_email(
+                to_email=cust_email,
+                recipient_name=cust_name,
+                subject="GİB e-Emlak — Randevu Talebiniz Zaman Aşımına Uğradı / Düştü",
+                heading="Randevu Talebiniz Düştü",
+                intro="bekleyen randevu talebiniz otomatik olarak düşürüldü. Uygun başka bir saat diliminden yeni talep oluşturabilirsiniz.",
+                details=details,
+            )
+    except Exception:
+        pass
+
+
 def _expire_stale_pending_appointments(db: Session) -> int:
     """BR-5.4: Randevu saatine 6 saatten az kalıp hâlâ onaylanmayan talepleri otomatik DUSTU yapar."""
     now_utc = datetime.now(timezone.utc)
@@ -67,21 +182,27 @@ def _expire_stale_pending_appointments(db: Session) -> int:
             select(Appointment).where(Appointment.status == "ONAY_BEKLIYOR")
         ).all()
     )
-    dropped = 0
+    dropped_appts: list[Appointment] = []
     for appt in pending_list:
         if _ensure_utc(appt.start_time) <= cutoff:
             appt.status = "DUSTU"
-            dropped += 1
-    if dropped > 0:
+            dropped_appts.append(appt)
+    if dropped_appts:
         db.commit()
-    return dropped
+        for appt in dropped_appts:
+            _send_appointment_emails(
+                db, appt, "DROPPED", "Randevu saatine 6 saat kala onaylanmadığı için düştü (BR-5.4)."
+            )
+    return len(dropped_appts)
 
 
 def serialize_appointment(
     appt: Appointment, db: Session, include_meeting_notes: bool = True
 ) -> dict:
     """Randevu modelini müşteri, emlak ve BR-07 iptal uygunluğu alanlarıyla serileştirir."""
-    customer = appt.customer or db.get(Customer, appt.customer_id)
+    customer = appt.customer or (
+        db.get(Customer, appt.customer_id) if appt.customer_id is not None else None
+    )
     prop = appt.property_item or (
         db.get(Property, appt.property_id) if appt.property_id else None
     )
@@ -95,8 +216,8 @@ def serialize_appointment(
 
     customer_name = (
         f"{customer.first_name} {customer.last_name}".strip()
-        if customer
-        else "Bilinmeyen Müşteri"
+        if appt.customer_id is not None and customer is not None
+        else "Anonim Müşteri (Silindi)"
     )
     property_location = (
         f"{prop.neighborhood}, {prop.district} / {prop.city}" if prop else ""
@@ -112,6 +233,7 @@ def serialize_appointment(
         "customer_id": appt.customer_id,
         "customer_name": customer_name,
         "customer_phone": customer.mobile_phone if customer else "",
+        "customer_email": (customer.email or "") if customer else "",
         "customer_type": customer.customer_type if customer else "",
         "advisor_name": appt.advisor_name or "Selim Karahan",
         "appointment_type": appt.appointment_type,
@@ -143,7 +265,7 @@ def serialize_blocked_slot(slot: BlockedSlot, include_reason: bool = True) -> di
         "advisor_name": slot.advisor_name or "Selim Karahan",
         "start_time": _ensure_utc(slot.start_time).isoformat(),
         "end_time": _ensure_utc(slot.end_time).isoformat(),
-        "reason": slot.reason if include_reason else "Müsait Değil",
+        "reason": slot.reason if include_reason else "",
         "created_at": (
             _ensure_utc(slot.created_at).isoformat() if slot.created_at else ""
         ),
@@ -330,14 +452,28 @@ def get_calendar_overview(
 @router.get("/blocked-slots")
 def list_blocked_slots(
     agency_id: int | None = Query(default=None),
+    current_user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    """Emlakçının manuel olarak kapattığı saat dilimlerini listeler."""
+    """Emlakçının manuel olarak kapattığı saat dilimlerini listeler (FR-5.2 / NFR-5.3)."""
     stmt = select(BlockedSlot).order_by(BlockedSlot.start_time.asc())
     if agency_id is not None:
         stmt = stmt.where(BlockedSlot.agency_id == agency_id)
     slots = list(db.scalars(stmt).all())
-    return {"blocked_slots": [serialize_blocked_slot(slot) for slot in slots]}
+    return {
+        "blocked_slots": [
+            serialize_blocked_slot(
+                slot,
+                include_reason=bool(
+                    current_user
+                    and current_user.role == "AGENT"
+                    and current_user.agency_id is not None
+                    and int(current_user.agency_id) == int(slot.agency_id)
+                ),
+            )
+            for slot in slots
+        ]
+    }
 
 
 @router.post("/blocked-slots", status_code=status.HTTP_201_CREATED)
@@ -391,11 +527,15 @@ def create_blocked_slot(
         existing_start = _ensure_utc(existing.start_time)
         existing_end = _ensure_utc(existing.end_time)
         if existing_start < req_end and existing_end > req_start:
-            customer = existing.customer or db.get(Customer, existing.customer_id)
+            customer = existing.customer or (
+                db.get(Customer, existing.customer_id)
+                if existing.customer_id is not None
+                else None
+            )
             customer_name = (
                 f"{customer.first_name} {customer.last_name}".strip()
                 if customer
-                else "Kayıtlı Müşteri"
+                else "Anonim Müşteri (Silindi)"
             )
             start_str = existing_start.astimezone(display_tz).strftime(
                 "%d.%m.%Y %H:%M"
@@ -449,6 +589,7 @@ def create_blocked_slot(
     day_step = 1 if repeat_mode == "DAILY" else (7 if repeat_mode == "WEEKLY" else 0)
     created_slots: list[BlockedSlot] = []
     dropped_pending = 0
+    dropped_pending_appts: list[Appointment] = []
 
     pending_appts = list(
         db.scalars(
@@ -487,6 +628,7 @@ def create_blocked_slot(
             ):
                 pend.status = "DUSTU"
                 dropped_pending += 1
+                dropped_pending_appts.append(pend)
 
         new_slot = BlockedSlot(
             agency_id=payload.agency_id,
@@ -501,6 +643,13 @@ def create_blocked_slot(
     db.commit()
     for s in created_slots:
         db.refresh(s)
+    for pend in dropped_pending_appts:
+        _send_appointment_emails(
+            db,
+            pend,
+            "DROPPED",
+            "Seçilen saat dilimi emlak ofisi tarafından manuel kapatıldığı için bekleyen talebiniz düştü.",
+        )
 
     extra_msg = (
         f" ({dropped_pending} bekleyen talep otomatik düşürüldü.)"
@@ -765,8 +914,32 @@ def create_appointment(
         )
     )
 
+    # BR-5.7: Müşterinin isteğe bağlı talep notunu iç meeting_notes yerine ChatMessage olarak kaydet (maks 250 karakter)
+    raw_customer_note = (
+        getattr(payload, "customer_note", None)
+        or getattr(payload, "notes", None)
+        or payload.meeting_notes
+        or ""
+    ).strip()[:250]
+    if raw_customer_note:
+        db.add(
+            ChatMessage(
+                thread_id=thread.id,
+                sender_role="AGENT" if is_agent_manual else "CUSTOMER",
+                sender_name=(
+                    cleaned_advisor
+                    if is_agent_manual
+                    else (customer_display_name or "Müşteri")
+                ),
+                content=f"Randevu Notu: {raw_customer_note}",
+            )
+        )
+
     db.commit()
     db.refresh(appt)
+    _send_appointment_emails(
+        db, appt, "APPROVED" if is_agent_manual else "REQUESTED"
+    )
 
     return {
         "message": (
@@ -857,6 +1030,12 @@ def approve_appointment(
 
     db.commit()
     db.refresh(appt)
+    _send_appointment_emails(db, appt, "APPROVED")
+    for other in other_pending:
+        if other.status == "DUSTU":
+            _send_appointment_emails(
+                db, other, "DROPPED", "Aynı saat dilimine başka bir randevu onaylandı (BR-5.5)."
+            )
     suffix = (
         f" Aynı saatteki {dropped_others} diğer bekleyen talep otomatik düşürüldü."
         if dropped_others > 0
@@ -884,7 +1063,11 @@ def cancel_appointment(
             detail="Randevu kaydı bulunamadı.",
         )
 
-    is_owner_customer = int(current_user.customer_id or 0) == int(appt.customer_id)
+    is_owner_customer = bool(
+        appt.customer_id is not None
+        and current_user.customer_id is not None
+        and int(current_user.customer_id) == int(appt.customer_id)
+    )
     is_owner_agent = (
         current_user.role == "AGENT"
         and int(current_user.agency_id or 0) == int(appt.agency_id)
@@ -905,12 +1088,13 @@ def cancel_appointment(
         )
 
     appt.status = "IPTAL_EDILDI"
-    appt.cancelled_by = "CUSTOMER"
+    appt.cancelled_by = "AGENT" if is_owner_agent else "CUSTOMER"
     appt.cancel_reason = (payload.reason or "").strip() if payload and payload.reason else ""
-    appt.cancel_ack_dismissed = False
+    appt.cancel_ack_dismissed = True if is_owner_agent else False
     appt.cancelled_at = now_utc
     db.commit()
     db.refresh(appt)
+    _send_appointment_emails(db, appt, "CANCELLED", appt.cancel_reason or "")
     return {
         "message": "Randevunuz iptal edildi ve danışman bilgilendirildi.",
         "appointment": serialize_appointment(appt, db),
@@ -998,8 +1182,14 @@ def update_appointment_details(
 
     now_utc = datetime.now(timezone.utc)
     start_utc = _ensure_utc(appt.start_time)
+    became_cancelled = False
 
     if payload.status and payload.status in {"AKTIF", "TAMAMLANDI", "IPTAL_EDILDI"}:
+        if payload.status == "IPTAL_EDILDI" and appt.status == "ONAY_BEKLIYOR":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="BR-5.1: Onay bekleyen randevu talepleri reddedilemez veya iptal edilemez.",
+            )
         if payload.status == "IPTAL_EDILDI" and appt.status == "AKTIF":
             hours_until = (start_utc - now_utc).total_seconds() / 3600.0
             if hours_until < 6.0:
@@ -1007,6 +1197,7 @@ def update_appointment_details(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail="BR-5.3: Randevuya 6 saatten az kaldığı için iptal edilemez.",
                 )
+            became_cancelled = True
         appt.status = payload.status
         if payload.status == "IPTAL_EDILDI":
             appt.cancelled_by = "AGENT"
@@ -1029,6 +1220,8 @@ def update_appointment_details(
 
     db.commit()
     db.refresh(appt)
+    if became_cancelled:
+        _send_appointment_emails(db, appt, "CANCELLED")
     return {
         "message": "Randevu bilgileri güncellendi.",
         "appointment": serialize_appointment(appt, db, include_meeting_notes=True),

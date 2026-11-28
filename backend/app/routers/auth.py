@@ -441,8 +441,8 @@ def login_user(payload: LoginRequest, db: Session = Depends(get_db)) -> dict:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={
-                "message": "Bu e-posta adresine ait kullanıcı bulunamadı.",
-                "field_errors": {"login_email": "Bu e-posta sistemde kayıtlı değil."},
+                "message": "E-posta veya şifre hatalı.",
+                "field_errors": {"login_email": "E-posta veya şifre hatalı."},
             },
         )
 
@@ -487,14 +487,13 @@ def login_user(payload: LoginRequest, db: Session = Depends(get_db)) -> dict:
                 },
             )
 
-        remaining_tries = MAX_FAILED_ATTEMPTS - attempts
         db.commit()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={
-                "message": f"Girilen şifre hatalı. Kalan deneme hakkınız: {remaining_tries}.",
+                "message": "E-posta veya şifre hatalı.",
                 "field_errors": {
-                    "login_password": f"Şifre hatalı (Kalan hak: {remaining_tries})."
+                    "login_password": "E-posta veya şifre hatalı."
                 },
             },
         )

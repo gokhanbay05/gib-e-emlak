@@ -14,7 +14,7 @@ from app.core.validators import (
     normalize_tr_search,
     validate_tc_identity_no,
 )
-from app.models import Agency, Customer, Property, User
+from app.models import Agency, Customer, Favorite, Property, User
 from app.schemas.property import (
     PropertyCreateRequest,
     PropertyStatusUpdateRequest,
@@ -303,6 +303,7 @@ def serialize_property(
         "address_detail": prop.address_detail,
         "agent_description": prop.agent_description,
         "status": prop.status,
+        "status_changed_at": prop.status_changed_at.isoformat() if prop.status_changed_at else "",
         "is_owner_id_verified": prop.is_owner_id_verified,
         "image_url": gallery[0],
         "images": gallery,
@@ -375,6 +376,18 @@ def _validate_and_resolve_property(
             field_errors["owner_customer_id"] = (
                 "BR-03: Sahipsiz gayrimenkul kaydedilemez. Lütfen geçerli bir mülk sahibi seçiniz."
             )
+        else:
+            raw_owner_types = (
+                [t.strip().upper() for t in owner.customer_types.split(",") if t.strip()]
+                if owner.customer_types
+                else []
+            )
+            if owner.customer_type:
+                raw_owner_types.append(owner.customer_type.strip().upper())
+            if not any(t in {"SATICI", "KIRALAYAN"} for t in raw_owner_types):
+                field_errors["owner_customer_id"] = (
+                    "Seçilen mülk sahibi 'Satıcı' veya 'Kiralık Mülk Sahibi' müşteri tipinde olmalıdır."
+                )
 
     # BR-04 & BR-3.2: İlan Yüklerken Kimlik Doğrulama (Taslakta doğrulanmamışsa saklanabilir, yayına alınamaz)
     candidate_tc = ""
@@ -406,9 +419,15 @@ def _validate_and_resolve_property(
     if property_type not in VALID_PROPERTY_TYPES:
         field_errors["property_type"] = "Geçerli bir emlak türü seçiniz."
 
-    room_count = payload.room_count.strip()
-    if room_count not in VALID_ROOM_COUNTS:
+    room_count = (payload.room_count or "").strip()
+    if property_type == "ARSA":
+        if room_count not in {"", "-"} and room_count not in VALID_ROOM_COUNTS:
+            field_errors["room_count"] = "Geçerli bir oda sayısı seçiniz."
+    elif room_count not in VALID_ROOM_COUNTS:
         field_errors["room_count"] = "Geçerli bir oda sayısı seçiniz."
+
+    if payload.bathroom_count is not None and payload.bathroom_count < 0:
+        field_errors["bathroom_count"] = "Banyo sayısı 0 veya daha büyük olmalıdır."
 
     heating_type = payload.heating_type.strip().upper()
     if heating_type not in VALID_HEATING_TYPES:
@@ -520,9 +539,19 @@ def list_properties(
     current_user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ) -> dict:
+    is_owner_agent_scope = bool(
+        current_user
+        and current_user.role == "AGENT"
+        and agency_id is not None
+        and current_user.agency_id is not None
+        and int(current_user.agency_id) == int(agency_id)
+    )
+
     stmt = select(Property).order_by(Property.created_at.desc(), Property.id.desc())
     if agency_id is not None:
         stmt = stmt.where(Property.agency_id == agency_id)
+    if not is_owner_agent_scope:
+        stmt = stmt.where(Property.status == "AKTIF")
 
     scoped_props = list(db.scalars(stmt).all())
 
@@ -547,7 +576,11 @@ def list_properties(
         pt = property_type.strip().upper()
         filtered = [p for p in filtered if p.property_type == pt]
 
-    if status_filter and status_filter.strip().upper() not in {"", "ALL"}:
+    if (
+        is_owner_agent_scope
+        and status_filter
+        and status_filter.strip().upper() not in {"", "ALL"}
+    ):
         st = status_filter.strip().upper()
         filtered = [p for p in filtered if p.status == st]
 
@@ -657,6 +690,171 @@ def list_properties(
     }
 
 
+@router.get("/bulk-print-sheet", response_class=HTMLResponse)
+def render_bulk_property_print_sheet(
+    ids: str = Query(..., description="Virgülle ayrılmış ilan ID listesi, ör. 1,2,3"),
+    auto_print: int = Query(default=1),
+    current_user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+) -> HTMLResponse:
+    """
+    FR-4.9 / UC-4.4 (1a) / BR-4.4:
+    Emlakçının portföyünden seçtiği birden fazla ilanı her biri ayrı A4 sayfada
+    olacak şekilde ofis logolu toplu portföy broşürü olarak üretir (mülk sahibi bilgisi yer almaz).
+    """
+    parsed_ids: list[int] = []
+    for token in (ids or "").split(","):
+        t = token.strip()
+        if t.isdigit():
+            val = int(t)
+            if val not in parsed_ids:
+                parsed_ids.append(val)
+    if not parsed_ids:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Broşür oluşturmak için en az bir geçerli ilan seçiniz.",
+        )
+
+    raw_props = list(
+        db.scalars(select(Property).where(Property.id.in_(parsed_ids[:25]))).all()
+    )
+    is_agent = bool(
+        current_user
+        and current_user.role == "AGENT"
+        and current_user.agency_id is not None
+    )
+    props = [
+        p
+        for p in raw_props
+        if p.status == "AKTIF"
+        or (is_agent and int(current_user.agency_id) == int(p.agency_id))  # type: ignore[arg-type]
+    ]
+    if not props:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Seçili ilanlar bulunamadı.",
+        )
+
+    e = html.escape
+    generated_at = datetime.now().strftime("%d.%m.%Y %H:%M")
+    pages_html: list[str] = []
+
+    for idx, prop in enumerate(props):
+        agency = prop.agency or db.get(Agency, prop.agency_id)
+        gallery = _build_property_gallery(prop)[:4]
+        doc_no = f"GIB-BROSUR-{(agency.id if agency else 1):02d}-{prop.id:04d}"
+        agency_name = e(agency.name if agency else "Yetki Belgeli Emlak İşletmesi")
+        agency_auth = e(agency.authorized_person if agency else "-")
+        agency_ttbs = e(agency.ttbs_document_no if agency else "-")
+        agency_phone = e(agency.phone if agency else "-")
+        agency_mobile = e(agency.mobile_phone or "-") if agency else "-"
+        agency_address = e(
+            f"{agency.neighborhood or ''} {agency.address} {agency.district or ''} / {agency.city or ''}".strip()
+            if agency
+            else "-"
+        )
+        logo_html = (
+            f'<img src="{e(agency.logo_url)}" alt="Logo" class="logo" />'
+            if agency and agency.logo_url
+            else '<div class="logo-placeholder">GİB e-Emlak</div>'
+        )
+        thumbs_html = "".join(
+            f'<img src="{e(u)}" alt="Foto" class="thumb" />' for u in gallery
+        )
+        listing_label = e(LISTING_LABELS.get(prop.listing_type, prop.listing_type))
+        prop_type_label = e(
+            PROPERTY_TYPE_LABELS.get(prop.property_type, prop.property_type)
+        )
+        heating_label = e(HEATING_LABELS.get(prop.heating_type, prop.heating_type))
+        price_str = e(_format_try_currency(float(prop.price)))
+        break_cls = "page-break" if idx < len(props) - 1 else ""
+
+        pages_html.append(
+            f"""
+            <div class="sheet {break_cls}">
+              <div class="header">
+                <div class="agency-box">
+                  {logo_html}
+                  <div>
+                    <h1 class="agency-title">{agency_name}</h1>
+                    <div class="meta-line"><strong>Yetkili:</strong> {agency_auth} · <strong>TTBS:</strong> {agency_ttbs}</div>
+                    <div class="meta-line"><strong>Tel:</strong> {agency_phone} · <strong>Cep:</strong> {agency_mobile}</div>
+                    <div class="meta-line"><strong>Adres:</strong> {agency_address}</div>
+                  </div>
+                </div>
+                <div class="doc-box">
+                  <div class="doc-badge">PORTFÖY BROŞÜRÜ ({idx + 1}/{len(props)})</div>
+                  <div><strong>Belge:</strong> {e(doc_no)}</div>
+                  <div><strong>Tarih:</strong> {e(generated_at)}</div>
+                </div>
+              </div>
+              <div class="title-bar">
+                <div>
+                  <h2 class="prop-title">{e(prop.title)}</h2>
+                  <p class="prop-sub">{listing_label} · {prop_type_label} · {e(prop.neighborhood)}, {e(prop.district)} / {e(prop.city)}</p>
+                </div>
+                <div class="price-box">{price_str}</div>
+              </div>
+              <div class="gallery-grid">{thumbs_html}</div>
+              <table class="specs">
+                <tbody>
+                  <tr><th>İlan No</th><td>#{prop.id}</td><th>Oda Sayısı</th><td>{e(prop.room_count)}</td></tr>
+                  <tr><th>Brüt / Net m²</th><td>{prop.gross_sqm} / {prop.net_sqm} m²</td><th>Kat</th><td>{prop.floor_number} / {prop.building_floors}</td></tr>
+                  <tr><th>Isınma</th><td>{heating_label}</td><th>Konum</th><td>{e(prop.district)} / {e(prop.city)}</td></tr>
+                </tbody>
+              </table>
+              <div class="section">
+                <h3>Emlakçı Açıklaması</h3>
+                <p>{e(prop.agent_description)}</p>
+              </div>
+            </div>
+            """
+        )
+
+    auto_print_script = (
+        "<script>window.addEventListener('load', () => { setTimeout(() => window.print(), 300); });</script>"
+        if auto_print == 1
+        else ""
+    )
+
+    html_doc = f"""<!DOCTYPE html><html lang="tr"><head><meta charset="UTF-8"/>
+    <title>Toplu Portföy Broşürü ({len(props)} İlan)</title>
+    <style>
+      @page {{ size: A4; margin: 12mm; }}
+      * {{ box-sizing: border-box; }}
+      body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; color:#111827; background:#f3f4f6; margin:0; padding:16px; }}
+      .toolbar {{ max-width:210mm; margin:0 auto 12px; display:flex; justify-content:space-between; align-items:center; background:#111827; color:#fff; padding:10px 16px; border-radius:8px; }}
+      .toolbar button {{ background:#fff; color:#111827; border:none; padding:8px 14px; border-radius:6px; font-weight:700; cursor:pointer; }}
+      .sheet {{ max-width:210mm; margin:0 auto 18px; background:#fff; border:1px solid #d1d5db; border-radius:8px; padding:20px 24px; }}
+      .page-break {{ page-break-after: always; }}
+      .header {{ display:flex; justify-content:space-between; align-items:flex-start; gap:14px; border-bottom:2px solid #111827; padding-bottom:12px; margin-bottom:14px; }}
+      .agency-box {{ display:flex; gap:12px; align-items:center; }}
+      .logo {{ width:60px; height:60px; object-fit:cover; border-radius:8px; border:1px solid #d1d5db; }}
+      .logo-placeholder {{ width:60px; height:60px; border-radius:8px; background:#111827; color:#fff; display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:700; text-align:center; }}
+      .agency-title {{ margin:0 0 3px; font-size:17px; }}
+      .meta-line {{ font-size:11.5px; color:#374151; }}
+      .doc-box {{ text-align:right; font-size:11.5px; }}
+      .doc-badge {{ display:inline-block; background:#e11d48; color:#fff; padding:3px 9px; border-radius:4px; font-weight:700; font-size:10.5px; margin-bottom:5px; }}
+      .title-bar {{ display:flex; justify-content:space-between; align-items:center; background:#f9fafb; border:1px solid #e5e7eb; border-radius:6px; padding:10px 14px; margin-bottom:12px; }}
+      .prop-title {{ margin:0; font-size:15.5px; }}
+      .prop-sub {{ margin:3px 0 0; font-size:12px; color:#4b5563; }}
+      .price-box {{ font-size:19px; font-weight:800; color:#e11d48; white-space:nowrap; }}
+      .gallery-grid {{ display:grid; grid-template-columns: repeat(2, 1fr); gap:8px; margin-bottom:12px; }}
+      .thumb {{ width:100%; height:135px; object-fit:cover; border-radius:6px; border:1px solid #e5e7eb; }}
+      table.specs {{ width:100%; border-collapse:collapse; font-size:12px; margin-bottom:12px; }}
+      table.specs th, table.specs td {{ border:1px solid #e5e7eb; padding:6px 9px; text-align:left; }}
+      table.specs th {{ background:#f9fafb; color:#374151; }}
+      .section {{ border:1px solid #e5e7eb; border-radius:6px; padding:10px 12px; }}
+      .section h3 {{ margin:0 0 5px; font-size:12.5px; text-transform:uppercase; color:#374151; }}
+      .section p {{ margin:0; font-size:12.5px; line-height:1.5; }}
+      @media print {{ body {{ background:#fff; padding:0; }} .toolbar {{ display:none; }} .sheet {{ border:none; margin:0; padding:0; max-width:100%; }} }}
+    </style>{auto_print_script}</head><body>
+    <div class="toolbar"><span><strong>GİB e-Emlak</strong> · Toplu Portföy Broşürü ({len(props)} İlan)</span><button onclick="window.print()">Yazdır / PDF Kaydet</button></div>
+    {''.join(pages_html)}
+    </body></html>"""
+    return HTMLResponse(content=html_doc)
+
+
 @router.get("/{property_id}/info-sheet")
 def get_property_info_sheet_data(
     property_id: int,
@@ -710,6 +908,7 @@ def render_property_print_sheet(
     property_id: int,
     customer_id: int | None = Query(default=None),
     auto_print: int = Query(default=1),
+    current_user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ) -> HTMLResponse:
     """
@@ -717,7 +916,7 @@ def render_property_print_sheet(
     A4 Yazıcı / PDF Bilgi Fişi Çıktısı.
     Üstte Emlak Ofisi Logosu + İşyeri ve TTBS Yetki Belgesi bilgileri,
     ortada Gayrimenkulün tüm teknik özellikleri ve emlakçı özel tasviri,
-    altta Mülk Sahibi, Talep Eden (Arayan) Müşteri ve Danışman iletişim/imza alanları yer alır.
+    altta Talep Eden (Arayan) Müşteri ve Danışman iletişim/imza alanları yer alır.
     """
     prop = db.get(Property, property_id)
     if prop is None:
@@ -727,7 +926,17 @@ def render_property_print_sheet(
         )
 
     agency = prop.agency or db.get(Agency, prop.agency_id)
-    seeker = db.get(Customer, customer_id) if customer_id is not None else None
+    is_owner_agent = bool(
+        current_user
+        and current_user.role == "AGENT"
+        and current_user.agency_id is not None
+        and int(current_user.agency_id) == int(prop.agency_id)
+    )
+    seeker = (
+        db.get(Customer, customer_id)
+        if customer_id is not None and is_owner_agent
+        else None
+    )
 
     doc_no = f"GIB-EMLAK-{(agency.id if agency else 1):02d}-{prop.id:04d}"
     generated_at = datetime.now().strftime("%d.%m.%Y %H:%M")
@@ -758,9 +967,15 @@ def render_property_print_sheet(
         else '<div class="logo-placeholder">GİB e-Emlak</div>'
     )
 
+    gallery_urls = _build_property_gallery(prop)[:4]
     prop_image_html = (
-        f'<img src="{e(prop.image_url)}" alt="{e(prop.title)}" class="prop-img" />'
-        if prop.image_url
+        '<div class="prop-gallery">'
+        + "".join(
+            f'<img src="{e(u)}" alt="{e(prop.title)}" class="prop-img" />'
+            for u in gallery_urls
+        )
+        + "</div>"
+        if gallery_urls
         else ""
     )
 
@@ -944,9 +1159,14 @@ def render_property_print_sheet(
       color: #374151;
       font-weight: 600;
     }}
+    .prop-gallery {{
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }}
     .prop-img {{
       width: 100%;
-      height: 225px;
+      height: 118px;
       object-fit: cover;
       border-radius: 6px;
       border: 1px solid #e5e7eb;
@@ -1103,8 +1323,24 @@ def get_property_detail(
     include_owner = bool(
         current_user
         and current_user.role == "AGENT"
-        and current_user.agency_id == prop.agency_id
+        and current_user.agency_id is not None
+        and int(current_user.agency_id) == int(prop.agency_id)
     )
+    if prop.status != "AKTIF" and not include_owner:
+        has_favorited = False
+        if current_user and current_user.role == "CUSTOMER":
+            fav = db.scalar(
+                select(Favorite).where(
+                    Favorite.user_id == current_user.id,
+                    Favorite.property_id == prop.id,
+                )
+            )
+            has_favorited = fav is not None
+        if not has_favorited:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Gayrimenkul ilanı bulunamadı.",
+            )
     return {"property": serialize_property(prop, db, include_owner=include_owner)}
 
 

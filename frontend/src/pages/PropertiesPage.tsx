@@ -18,6 +18,7 @@ import {
   fetchProvinces,
 } from '../api/locations';
 import {
+  buildBulkPropertyPrintSheetUrl,
   buildPropertyPrintSheetUrl,
   createProperty,
   fetchProperties,
@@ -91,6 +92,15 @@ const ALL_SELECTABLE_FEATURES = [
   'Akıllı Ev Sistemi',
 ];
 
+function maskTcIdentity(tc?: string | null, masked?: string | null): string {
+  if (masked && masked.trim()) return masked;
+  const cleaned = (tc || '').replace(/\D/g, '');
+  if (cleaned.length >= 6) {
+    return `${cleaned.slice(0, 3)}*****${cleaned.slice(-3)}`;
+  }
+  return cleaned ? '***' : '-';
+}
+
 /**
  * Madde 8: İlan detay sayfasında yer alan tüm alanların (Bina Yaşı, Banyo Sayısı,
  * Krediye Uygunluk, Eşya Durumu, Tapu Durumu, Kullanım Durumu, Sorumlu Danışman,
@@ -120,11 +130,23 @@ export function PropertiesPage({
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [listingTypeFilter, setListingTypeFilter] = useState<string>('ALL');
   const [propertyTypeFilter, setPropertyTypeFilter] = useState<string>('ALL');
+  const [sortBy, setSortBy] = useState<'newest' | 'price_asc' | 'price_desc'>(
+    'newest',
+  );
   const [localSearch, setLocalSearch] = useState('');
+  const [selectedBrochureIds, setSelectedBrochureIds] = useState<number[]>([]);
 
   // Ekleme / Düzenleme Modalı
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [originalEditingStatus, setOriginalEditingStatus] =
+    useState<PropertyStatus | null>(null);
+  const [statusConfirm, setStatusConfirm] = useState<{
+    mode: 'quick' | 'form';
+    propertyId?: number;
+    propertyTitle: string;
+    nextStatus: PropertyStatus;
+  } | null>(null);
   const [ownerId, setOwnerId] = useState<number>(0);
   const [ownerTc, setOwnerTc] = useState('');
   const [title, setTitle] = useState('');
@@ -223,18 +245,56 @@ export function PropertiesPage({
       .catch(() => {});
   }, [district, districts]);
 
+  const eligibleOwners = useMemo(
+    () =>
+      customers.filter((c) => {
+        const types =
+          c.customer_types && c.customer_types.length > 0
+            ? c.customer_types
+            : [c.customer_type];
+        return types.some((t) => t === 'SATICI' || t === 'KIRALAYAN');
+      }),
+    [customers],
+  );
+
+  const ownerOptions = useMemo(() => {
+    const list = [...eligibleOwners];
+    if (editingId && ownerId && !list.some((c) => c.id === ownerId)) {
+      const existing = customers.find((c) => c.id === ownerId);
+      if (existing) list.unshift(existing);
+    }
+    return list.map((c) => ({
+      value: String(c.id),
+      label: `${c.full_name} (${c.mobile_phone})`,
+    }));
+  }, [eligibleOwners, customers, editingId, ownerId]);
+
   const filteredList = useMemo(() => {
     const combinedQuery = normalizeTurkish(
       `${globalSearchQuery} ${localSearch}`.trim(),
     );
-    if (!combinedQuery) return properties;
-    return properties.filter((p) => {
-      const hay = normalizeTurkish(
-        `${p.id} ${p.title} ${p.city} ${p.district} ${p.neighborhood} ${p.owner?.full_name ?? ''}`,
-      );
-      return hay.includes(combinedQuery);
+    const filtered = !combinedQuery
+      ? [...properties]
+      : properties.filter((p) => {
+          const hay = normalizeTurkish(
+            `${p.id} ${p.title} ${p.city} ${p.district} ${p.neighborhood} ${p.owner?.full_name ?? ''}`,
+          );
+          return hay.includes(combinedQuery);
+        });
+
+    filtered.sort((a, b) => {
+      if (sortBy === 'price_asc') {
+        return Number(a.price || 0) - Number(b.price || 0);
+      }
+      if (sortBy === 'price_desc') {
+        return Number(b.price || 0) - Number(a.price || 0);
+      }
+      const dateDiff =
+        new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+      return Number.isNaN(dateDiff) || dateDiff === 0 ? b.id - a.id : dateDiff;
     });
-  }, [properties, globalSearchQuery, localSearch]);
+    return filtered;
+  }, [properties, globalSearchQuery, localSearch, sortBy]);
 
   const toggleFeature = (feat: string) => {
     setSelectedFeatures((prev) =>
@@ -243,10 +303,11 @@ export function PropertiesPage({
   };
 
   const openCreateModal = () => {
-    const defaultOwner = customers[0];
+    const defaultOwner = eligibleOwners[0];
     setEditingId(null);
-    setOwnerId(defaultOwner?.id ?? 1);
-    setOwnerTc(defaultOwner?.tc_identity_no || '14582930412');
+    setOriginalEditingStatus(null);
+    setOwnerId(defaultOwner?.id ?? 0);
+    setOwnerTc(defaultOwner?.tc_identity_no || '');
     setTitle('');
     setListingType('SATILIK');
     setPropertyType('DAIRE');
@@ -284,6 +345,7 @@ export function PropertiesPage({
   const openEditModal = (p: PropertyRecord) => {
     const adv = getPropertyAdvisor(p);
     setEditingId(p.id);
+    setOriginalEditingStatus(p.status);
     setOwnerId(p.owner_customer_id);
     setOwnerTc(p.owner?.tc_identity_no || '');
     setTitle(p.title);
@@ -292,11 +354,11 @@ export function PropertiesPage({
     setPrice(String(p.price));
     setGrossSqm(String(p.gross_sqm));
     setNetSqm(String(p.net_sqm));
-    setRoomCount(p.room_count);
+    setRoomCount(p.room_count || (p.property_type === 'ARSA' ? '-' : '3+1'));
     setFloorNumber(String(p.floor_number));
     setBuildingFloors(String(p.building_floors));
     setBuildingAge(String(p.building_age ?? 3));
-    setBathroomCount(String(p.bathroom_count ?? 1));
+    setBathroomCount(String(p.bathroom_count ?? 0));
     setIsCreditEligible(
       (p.is_credit_eligible ?? p.listing_type === 'SATILIK') ? 'true' : 'false',
     );
@@ -374,9 +436,8 @@ export function PropertiesPage({
     }
   };
 
-  const handleSaveProperty = async (overrideStatus?: PropertyStatus) => {
+  const executeSaveProperty = async (targetStatus: PropertyStatus) => {
     setErrors({});
-    const targetStatus = overrideStatus ?? status;
     const extraImgs = extraImagesText
       .split(/[\n,]/)
       .map((s) => s.trim())
@@ -388,6 +449,16 @@ export function PropertiesPage({
 
     const latNum = latitude.trim() ? Number(latitude) : null;
     const lngNum = longitude.trim() ? Number(longitude) : null;
+    const parsedFloor =
+      floorNumber.trim() === '' || floorNumber.trim() === '-'
+        ? 0
+        : Math.max(-3, Number(floorNumber));
+    const parsedBathroom =
+      bathroomCount.trim() === '' || Number.isNaN(Number(bathroomCount))
+        ? 0
+        : Math.max(0, Number(bathroomCount));
+    const effectiveRoomCount =
+      propertyType === 'ARSA' ? roomCount || '-' : roomCount;
 
     const payload = {
       agency_id: agencyId,
@@ -399,11 +470,11 @@ export function PropertiesPage({
       price: Number(price),
       gross_sqm: Number(grossSqm),
       net_sqm: Number(netSqm),
-      room_count: roomCount as '1+0' | '1+1' | '2+1' | '3+1' | '4+1' | '5+1',
-      floor_number: Number(floorNumber),
+      room_count: effectiveRoomCount,
+      floor_number: parsedFloor,
       building_floors: Number(buildingFloors),
       building_age: Number(buildingAge) || 0,
-      bathroom_count: Math.max(1, Number(bathroomCount) || 1),
+      bathroom_count: parsedBathroom,
       is_credit_eligible: isCreditEligible === 'true',
       is_furnished: isFurnished === 'true',
       deed_status: deedStatus,
@@ -423,7 +494,12 @@ export function PropertiesPage({
       longitude: lngNum !== null && !Number.isNaN(lngNum) ? lngNum : null,
     };
 
-    const parsed = propertySchema.safeParse(payload);
+    const validationTarget =
+      propertyType === 'ARSA' && effectiveRoomCount === '-'
+        ? { ...payload, room_count: '1+0' as const }
+        : payload;
+
+    const parsed = propertySchema.safeParse(validationTarget);
     if (!parsed.success) {
       const errMap = zodErrorsToMap(parsed.error);
       setErrors(errMap);
@@ -454,7 +530,23 @@ export function PropertiesPage({
     }
   };
 
-  const handleQuickStatusChange = async (
+  const handleSaveProperty = async (overrideStatus?: PropertyStatus) => {
+    const targetStatus = overrideStatus ?? status;
+    if (
+      (targetStatus === 'SATILDI' || targetStatus === 'KIRALANDI') &&
+      originalEditingStatus !== targetStatus
+    ) {
+      setStatusConfirm({
+        mode: 'form',
+        propertyTitle: title.trim() || 'Seçili İlan',
+        nextStatus: targetStatus,
+      });
+      return;
+    }
+    await executeSaveProperty(targetStatus);
+  };
+
+  const executeQuickStatusChange = async (
     propertyId: number,
     nextStatus: PropertyStatus,
   ) => {
@@ -472,6 +564,25 @@ export function PropertiesPage({
     }
   };
 
+  const handleQuickStatusChange = (
+    property: PropertyRecord,
+    nextStatus: PropertyStatus,
+  ) => {
+    if (
+      (nextStatus === 'SATILDI' || nextStatus === 'KIRALANDI') &&
+      property.status !== nextStatus
+    ) {
+      setStatusConfirm({
+        mode: 'quick',
+        propertyId: property.id,
+        propertyTitle: property.title,
+        nextStatus,
+      });
+      return;
+    }
+    void executeQuickStatusChange(property.id, nextStatus);
+  };
+
   const isAgencyPendingApproval =
     session.agency?.ttbs_status === 'PENDING_APPROVAL' ||
     session.agency?.is_ttbs_verified === false;
@@ -481,20 +592,37 @@ export function PropertiesPage({
       size="wide"
       title="Portföy Yönetimi"
       actions={
-        <Button
-          variant="primary"
-          pill
-          disabled={isAgencyPendingApproval}
-          title={
-            isAgencyPendingApproval
-              ? 'Yetki belgeniz Onay Bekliyor durumundadır (BR-1.2 / BR-1.3)'
-              : undefined
-          }
-          leftIcon={<Plus size={16} />}
-          onClick={openCreateModal}
-        >
-          Yeni İlan Ekle
-        </Button>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          {selectedBrochureIds.length > 0 && (
+            <Button
+              variant="outline-primary"
+              pill
+              leftIcon={<Printer size={15} />}
+              onClick={() =>
+                window.open(
+                  buildBulkPropertyPrintSheetUrl(selectedBrochureIds, true),
+                  '_blank',
+                )
+              }
+            >
+              Toplu Broşür ({selectedBrochureIds.length})
+            </Button>
+          )}
+          <Button
+            variant="primary"
+            pill
+            disabled={isAgencyPendingApproval}
+            title={
+              isAgencyPendingApproval
+                ? 'Yetki belgeniz Onay Bekliyor durumundadır (BR-1.2 / BR-1.3)'
+                : undefined
+            }
+            leftIcon={<Plus size={16} />}
+            onClick={openCreateModal}
+          >
+            Yeni İlan Ekle
+          </Button>
+        </div>
       }
     >
       {isAgencyPendingApproval && (
@@ -586,6 +714,20 @@ export function PropertiesPage({
                 { value: 'VILLA', label: 'Villa' },
                 { value: 'ISYERI', label: 'İşyeri' },
                 { value: 'ARSA', label: 'Arsa' },
+              ]}
+            />
+
+            <Select
+              selectSize="sm"
+              pill
+              value={sortBy}
+              onChange={(v) =>
+                setSortBy(v as 'newest' | 'price_asc' | 'price_desc')
+              }
+              options={[
+                { value: 'newest', label: 'Sıralama: En Yeni' },
+                { value: 'price_asc', label: 'Fiyat: Artan' },
+                { value: 'price_desc', label: 'Fiyat: Azalan' },
               ]}
             />
           </div>
@@ -683,7 +825,11 @@ export function PropertiesPage({
                       >
                         <ShieldCheck size={13} color="var(--color-whatsapp)" />
                         Mülk Sahibi: <strong>{p.owner.full_name}</strong> (T.C.{' '}
-                        {p.owner.tc_identity_no})
+                        {maskTcIdentity(
+                          p.owner.tc_identity_no,
+                          p.owner.tc_identity_masked,
+                        )}
+                        )
                       </span>
                     )}
                   </div>
@@ -703,10 +849,7 @@ export function PropertiesPage({
                     inline
                     value={p.status}
                     onChange={(val) =>
-                      void handleQuickStatusChange(
-                        p.id,
-                        val as PropertyStatus,
-                      )
+                      handleQuickStatusChange(p, val as PropertyStatus)
                     }
                     options={getAllowedStatusOptions(p.listing_type)}
                   />
@@ -719,6 +862,28 @@ export function PropertiesPage({
                     onClick={() => openEditModal(p)}
                   >
                     Düzenle
+                  </Button>
+
+                  <Button
+                    variant={
+                      selectedBrochureIds.includes(p.id)
+                        ? 'primary'
+                        : 'outline'
+                    }
+                    size="xs"
+                    pill
+                    onClick={() =>
+                      setSelectedBrochureIds((prev) =>
+                        prev.includes(p.id)
+                          ? prev.filter((id) => id !== p.id)
+                          : [...prev, p.id],
+                      )
+                    }
+                    title="Toplu Portföy Broşürüne Ekle/Çıkar (FR-4.9)"
+                  >
+                    {selectedBrochureIds.includes(p.id)
+                      ? 'Broşürde ✓'
+                      : 'Broşüre Ekle'}
                   </Button>
 
                   <Button
@@ -805,20 +970,37 @@ export function PropertiesPage({
           >
             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
               <Select
-                label="Mülk Sahibi (Kayıtlı Müşteri)"
+                label="Mülk Sahibi (Satıcı / Kiraya Veren)"
                 value={String(ownerId)}
                 onChange={(val) => {
                   const cid = Number(val);
                   setOwnerId(cid);
                   const found = customers.find((c) => c.id === cid);
-                  if (found?.tc_identity_no) setOwnerTc(found.tc_identity_no);
+                  setOwnerTc(found?.tc_identity_no || '');
                 }}
-                options={customers.map((c) => ({
-                  value: String(c.id),
-                  label: `${c.full_name} (${c.mobile_phone})`,
-                }))}
+                options={
+                  ownerOptions.length > 0
+                    ? ownerOptions
+                    : [{ value: '0', label: 'Uygun mülk sahibi bulunamadı' }]
+                }
                 error={errors.owner_customer_id}
               />
+              {eligibleOwners.length === 0 && (
+                <div
+                  style={{
+                    fontSize: '12px',
+                    color: 'var(--color-warning-text)',
+                    backgroundColor: 'var(--color-warning-bg)',
+                    border: '1px solid var(--color-warning-border)',
+                    borderRadius: '8px',
+                    padding: '6px 10px',
+                    fontWeight: 600,
+                  }}
+                >
+                  Satıcı veya Kiraya Veren tipinde kayıtlı müşteri bulunamadı.
+                  Aşağıdan hızlıca ekleyebilirsiniz.
+                </div>
+              )}
               <Button
                 variant="outline-primary"
                 size="xs"
@@ -891,7 +1073,18 @@ export function PropertiesPage({
             <Select
               label="Emlak Türü"
               value={propertyType}
-              onChange={(v) => setPropertyType(v as PropertyType)}
+              onChange={(v) => {
+                const nextType = v as PropertyType;
+                setPropertyType(nextType);
+                if (nextType === 'ARSA') {
+                  setRoomCount('-');
+                  setBathroomCount('0');
+                  setFloorNumber('0');
+                  setBuildingFloors('0');
+                } else if (roomCount === '-') {
+                  setRoomCount('3+1');
+                }
+              }}
               options={[
                 { value: 'DAIRE', label: 'Daire' },
                 { value: 'MUSTAKIL', label: 'Müstakil Ev' },
@@ -901,12 +1094,26 @@ export function PropertiesPage({
               ]}
             />
             <Select
-              label="Oda Sayısı"
+              label={
+                propertyType === 'ARSA'
+                  ? 'Oda Sayısı (Opsiyonel)'
+                  : 'Oda Sayısı'
+              }
               value={roomCount}
               onChange={setRoomCount}
-              options={['1+0', '1+1', '2+1', '3+1', '4+1', '5+1'].map(
-                (r) => ({ value: r, label: r }),
-              )}
+              options={
+                propertyType === 'ARSA'
+                  ? [
+                      { value: '-', label: 'Belirtilmedi (-)' },
+                      ...['1+0', '1+1', '2+1', '3+1', '4+1', '5+1'].map(
+                        (r) => ({ value: r, label: r }),
+                      ),
+                    ]
+                  : ['1+0', '1+1', '2+1', '3+1', '4+1', '5+1'].map((r) => ({
+                      value: r,
+                      label: r,
+                    }))
+              }
             />
             <Input
               label="Fiyat (TL)"
@@ -914,6 +1121,15 @@ export function PropertiesPage({
               onChange={(e) => setPrice(formatDigitsOnly(e.target.value, 11))}
               error={errors.price}
             />
+            {editingId && (
+              <Select
+                label="İlan Durumu"
+                value={status}
+                onChange={(v) => setStatus(v as PropertyStatus)}
+                options={getAllowedStatusOptions(listingType)}
+                error={errors.status}
+              />
+            )}
           </div>
 
           {/* 3. Metrekare, Kat, Bina Yaşı ve Banyo Sayısı */}
@@ -939,11 +1155,24 @@ export function PropertiesPage({
               error={errors.net_sqm}
             />
             <Input
-              label="Bulunduğu Kat"
+              label="Bulunduğu Kat (-3 ve üstü)"
+              type="number"
+              min={-3}
+              max={99}
               value={floorNumber}
-              onChange={(e) =>
-                setFloorNumber(formatDigitsOnly(e.target.value, 2))
-              }
+              onChange={(e) => {
+                const raw = e.target.value;
+                if (raw === '' || raw === '-') {
+                  setFloorNumber(raw);
+                  return;
+                }
+                const parsed = Number(raw);
+                if (!Number.isNaN(parsed)) {
+                  setFloorNumber(
+                    String(Math.max(-3, Math.min(99, Math.trunc(parsed)))),
+                  );
+                }
+              }}
               error={errors.floor_number}
             />
             <Input
@@ -963,9 +1192,12 @@ export function PropertiesPage({
             />
             <Input
               label="Banyo Sayısı"
+              type="number"
+              min={0}
+              max={20}
               value={bathroomCount}
               onChange={(e) =>
-                setBathroomCount(formatDigitsOnly(e.target.value, 1))
+                setBathroomCount(formatDigitsOnly(e.target.value, 2))
               }
             />
           </div>
@@ -1310,50 +1542,110 @@ export function PropertiesPage({
                     <div
                       key={`${url}-${idx}`}
                       style={{
-                        position: 'relative',
-                        width: '76px',
-                        height: '58px',
-                        borderRadius: '8px',
-                        overflow: 'hidden',
-                        border:
-                          idx === 0
-                            ? '2px solid var(--color-primary)'
-                            : '1px solid var(--color-border-default)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '4px',
+                        width: '84px',
                       }}
                     >
-                      <img
-                        src={url}
-                        alt={`Foto ${idx + 1}`}
-                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const all = [
-                            imageUrl.trim(),
-                            ...extraImagesText.split('\n').map((s) => s.trim()),
-                          ].filter(Boolean);
-                          all.splice(idx, 1);
-                          setImageUrl(all[0] ?? '');
-                          setExtraImagesText(all.slice(1).join('\n'));
-                        }}
+                      <div
                         style={{
-                          position: 'absolute',
-                          top: '2px',
-                          right: '2px',
-                          width: '18px',
-                          height: '18px',
-                          borderRadius: '50%',
-                          border: 'none',
-                          background: 'rgba(0,0,0,0.65)',
-                          color: '#fff',
-                          fontSize: '10px',
-                          cursor: 'pointer',
+                          position: 'relative',
+                          width: '84px',
+                          height: '62px',
+                          borderRadius: '8px',
+                          overflow: 'hidden',
+                          border:
+                            idx === 0
+                              ? '2px solid var(--color-primary)'
+                              : '1px solid var(--color-border-default)',
                         }}
-                        title="Görseli Kaldır"
                       >
-                        ✕
-                      </button>
+                        <img
+                          src={url}
+                          alt={`Foto ${idx + 1}`}
+                          style={{
+                            width: '100%',
+                            height: '100%',
+                            objectFit: 'cover',
+                          }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const all = [
+                              imageUrl.trim(),
+                              ...extraImagesText
+                                .split('\n')
+                                .map((s) => s.trim()),
+                            ].filter(Boolean);
+                            all.splice(idx, 1);
+                            setImageUrl(all[0] ?? '');
+                            setExtraImagesText(all.slice(1).join('\n'));
+                          }}
+                          style={{
+                            position: 'absolute',
+                            top: '2px',
+                            right: '2px',
+                            width: '18px',
+                            height: '18px',
+                            borderRadius: '50%',
+                            border: 'none',
+                            background: 'rgba(0,0,0,0.65)',
+                            color: '#fff',
+                            fontSize: '10px',
+                            cursor: 'pointer',
+                          }}
+                          title="Görseli Kaldır"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                      {idx === 0 ? (
+                        <span
+                          style={{
+                            fontSize: '10.5px',
+                            fontWeight: 700,
+                            color: 'var(--color-primary)',
+                            textAlign: 'center',
+                          }}
+                        >
+                          Kapak
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const all = [
+                              imageUrl.trim(),
+                              ...extraImagesText
+                                .split('\n')
+                                .map((s) => s.trim()),
+                            ].filter(Boolean);
+                            const [selected] = all.splice(idx, 1);
+                            if (selected) {
+                              all.unshift(selected);
+                              setImageUrl(all[0] ?? '');
+                              setExtraImagesText(all.slice(1).join('\n'));
+                              onNotify(
+                                'Seçilen fotoğraf kapak görseli olarak ayarlandı.',
+                              );
+                            }
+                          }}
+                          style={{
+                            padding: '2px 6px',
+                            borderRadius: '6px',
+                            border: '1px solid var(--color-border-default)',
+                            backgroundColor: 'var(--color-bg-surface)',
+                            color: 'var(--color-text-body)',
+                            fontSize: '10.5px',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Kapak Yap
+                        </button>
+                      )}
                     </div>
                   ))}
               </div>
@@ -1437,6 +1729,62 @@ export function PropertiesPage({
             error={qcErrors.email}
           />
         </div>
+      </Modal>
+
+      {/* UC-3.2: SATILDI / KIRALANDI Durum Değişikliği Onay Modalı */}
+      <Modal
+        isOpen={Boolean(statusConfirm)}
+        onClose={() => setStatusConfirm(null)}
+        title="İlan Durumu Değişikliği Onayı"
+        size="sm"
+        footer={
+          <>
+            <Button
+              variant="outline"
+              pill
+              onClick={() => setStatusConfirm(null)}
+            >
+              Vazgeç
+            </Button>
+            <Button
+              variant="primary"
+              pill
+              onClick={() => {
+                if (!statusConfirm) return;
+                const current = statusConfirm;
+                setStatusConfirm(null);
+                if (current.mode === 'quick' && current.propertyId) {
+                  void executeQuickStatusChange(
+                    current.propertyId,
+                    current.nextStatus,
+                  );
+                } else {
+                  void executeSaveProperty(current.nextStatus);
+                }
+              }}
+            >
+              Onayla ve Güncelle
+            </Button>
+          </>
+        }
+      >
+        {statusConfirm && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '13.5px' }}>
+            <div>
+              <strong>{statusConfirm.propertyTitle}</strong> ilanının durumunu{' '}
+              <strong>
+                {statusConfirm.nextStatus === 'SATILDI'
+                  ? 'Satıldı'
+                  : 'Kiralandı'}
+              </strong>{' '}
+              olarak güncellemek istediğinize emin misiniz?
+            </div>
+            <div style={{ fontSize: '12.5px', color: 'var(--color-text-muted)' }}>
+              Bu işlem sonrasında ilan aktif vitrinden kaldırılacak ve kapanan
+              işlem olarak performans raporlarına işlenecektir.
+            </div>
+          </div>
+        )}
       </Modal>
     </PageContainer>
   );
