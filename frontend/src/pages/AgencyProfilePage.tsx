@@ -429,7 +429,7 @@ export function AgencyProfilePage({
             fontWeight: 600,
           }}
         >
-          BR-1.3: Yetki belgeniz <strong>Onay Bekliyor</strong> durumundadır.
+          Yetki belgeniz <strong>Onay Bekliyor</strong> durumundadır.
           Sistem yöneticisi manuel onay verdikten sonra ilan yayınlayabilirsiniz.
         </Card>
       )}
@@ -453,7 +453,7 @@ export function AgencyProfilePage({
             }}
           >
             <span style={{ fontWeight: 800, fontSize: '15px' }}>
-              Yönetici Manuel TTBS Onayı Bekleyen Ofisler (BR-1.3)
+              Yönetici Manuel TTBS Onayı Bekleyen Ofisler
             </span>
             <Badge variant="warning">{pendingAgencies.length} Bekleyen</Badge>
           </div>

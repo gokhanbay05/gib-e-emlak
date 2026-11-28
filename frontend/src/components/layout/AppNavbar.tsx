@@ -316,7 +316,11 @@ export function AppNavbar({
                 size="sm"
                 className="navbar-cta-btn"
                 leftIcon={<Plus size={16} />}
-                onClick={() => onNavigate('sell-request')}
+                onClick={() =>
+                  isVisitor
+                    ? onNavigate('auth', { authTab: 'login' })
+                    : onNavigate('sell-request')
+                }
                 title="Evini Sat / Kiraya Ver"
               >
                 <span className="nav-cta-text">Evini Sat / Kiraya Ver</span>
@@ -356,7 +360,11 @@ export function AppNavbar({
                       className="user-popover-cta-btn"
                       onClick={() => {
                         setPopoverOpen(false);
-                        onNavigate('sell-request');
+                        if (isVisitor) {
+                          onNavigate('auth', { authTab: 'login' });
+                        } else {
+                          onNavigate('sell-request');
+                        }
                       }}
                     >
                       <Plus size={15} />

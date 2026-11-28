@@ -395,35 +395,6 @@ export function PropertyGallery({
               </button>
             )}
           </div>
-
-          <div
-            className="prop-lightbox-footer"
-            style={{
-              display: 'flex',
-              justifyContent: 'center',
-              gap: '10px',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <Button
-              variant="outline"
-              size="sm"
-              pill
-              leftIcon={<ChevronLeft size={15} />}
-              onClick={handlePrev}
-            >
-              Önceki
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              pill
-              rightIcon={<ChevronRight size={15} />}
-              onClick={handleNext}
-            >
-              Sonraki
-            </Button>
-          </div>
         </div>
       )}
     </>

@@ -144,12 +144,7 @@ async def upload_property_image(
     }
 
 
-@router.post("/avatar")
-async def upload_user_avatar(
-    file: UploadFile = File(...),
-    _current_user: User = Depends(get_current_user),
-) -> dict:
-    """Kullanıcı profil fotoğrafını yükler."""
+async def _save_avatar_file(file: UploadFile) -> dict:
     if file.content_type not in ALLOWED_MIME_TYPES:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -174,3 +169,20 @@ async def upload_user_avatar(
         "filename": file.filename or unique_name,
         "message": "Profil fotoğrafı başarıyla yüklendi.",
     }
+
+
+@router.post("/register-avatar")
+async def upload_register_avatar(
+    file: UploadFile = File(...),
+) -> dict:
+    """Kayıt sırasında oturum açmadan profil fotoğrafı yükler (PNG/JPG/WEBP, maks 2 MB)."""
+    return await _save_avatar_file(file)
+
+
+@router.post("/avatar")
+async def upload_user_avatar(
+    file: UploadFile = File(...),
+    _current_user: User = Depends(get_current_user),
+) -> dict:
+    """Kullanıcı profil fotoğrafını yükler."""
+    return await _save_avatar_file(file)

@@ -14,6 +14,7 @@ export interface RegisterPayload {
   office_phone?: string | null;
   agency_name?: string | null;
   logo_url?: string | null;
+  avatar_url?: string | null;
   city?: string | null;
   district?: string | null;
   neighborhood?: string | null;
@@ -47,6 +48,20 @@ export function verifyTtbsDocument(
       check_duplicate: true,
     }),
   });
+}
+
+export async function uploadRegisterAvatar(
+  file: File,
+): Promise<{ url: string; filename: string; message: string }> {
+  const formData = new FormData();
+  formData.append('file', file);
+  return apiRequest<{ url: string; filename: string; message: string }>(
+    '/api/uploads/register-avatar',
+    {
+      method: 'POST',
+      body: formData,
+    },
+  );
 }
 
 export function registerAccount(

@@ -17,6 +17,7 @@ import {
   registerAccount,
   resendVerificationCode,
   resetPassword,
+  uploadRegisterAvatar,
   verifyEmailCode,
   verifyTtbsDocument,
 } from '../api/auth';
@@ -87,9 +88,13 @@ export function AuthPage({
   const [regPhone, setRegPhone] = useState('');
   const [kvkkAccepted, setKvkkAccepted] = useState(false);
   const [kvkkModalOpen, setKvkkModalOpen] = useState(false);
+  const [regAvatarUrl, setRegAvatarUrl] = useState('');
+  const [avatarUploading, setAvatarUploading] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
+  const avatarFileRef = useRef<HTMLInputElement | null>(null);
 
   // Kurumsal Emlak Ofisi Kaydı
-  const [ttbsNo, setTtbsNo] = useState('0609412');
+  const [ttbsNo, setTtbsNo] = useState('');
   const [agencyName, setAgencyName] = useState('');
   const [officePhone, setOfficePhone] = useState('');
   const [city, setCity] = useState('Ankara');
@@ -297,6 +302,7 @@ export function AuthPage({
         phone: regPhone.trim(),
         role,
         kvkk_accepted: kvkkAccepted,
+        avatar_url: regAvatarUrl || undefined,
         ...(role === 'AGENT'
           ? {
               ttbs_document_no: ttbsNo.trim(),
@@ -1020,6 +1026,104 @@ export function AuthPage({
                 placeholder="Güçlü şifre belirleyin"
               />
 
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '12px',
+                  padding: '10px 12px',
+                  borderRadius: '10px',
+                  border: '1px dashed var(--color-border-strong)',
+                  backgroundColor: 'var(--color-bg-surface-alt)',
+                }}
+              >
+                <div
+                  style={{
+                    width: '44px',
+                    height: '44px',
+                    borderRadius: '50%',
+                    overflow: 'hidden',
+                    backgroundColor: 'var(--color-bg-surface)',
+                    border: '1px solid var(--color-border-subtle)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  {regAvatarUrl ? (
+                    <img
+                      src={regAvatarUrl}
+                      alt="Profil Fotoğrafı"
+                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                    />
+                  ) : (
+                    <ImagePlus size={18} color="var(--color-text-muted)" />
+                  )}
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: '12.5px', fontWeight: 700 }}>
+                    Profil Fotoğrafı (Opsiyonel)
+                  </div>
+                  <div style={{ fontSize: '11.5px', color: 'var(--color-text-muted)' }}>
+                    PNG, JPG veya WEBP • Maks 2 MB
+                  </div>
+                  {avatarError && (
+                    <div style={{ fontSize: '11.5px', color: 'var(--color-danger-text)', marginTop: '2px' }}>
+                      {avatarError}
+                    </div>
+                  )}
+                </div>
+                <input
+                  ref={avatarFileRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  style={{ display: 'none' }}
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    setAvatarError(null);
+                    if (!['image/png', 'image/jpeg', 'image/jpg', 'image/webp'].includes(file.type)) {
+                      setAvatarError('Yalnızca PNG, JPG veya WEBP yüklenebilir.');
+                      return;
+                    }
+                    if (file.size > 2 * 1024 * 1024) {
+                      setAvatarError('Profil fotoğrafı en fazla 2 MB olabilir.');
+                      return;
+                    }
+                    setAvatarUploading(true);
+                    try {
+                      const uploaded = await uploadRegisterAvatar(file);
+                      setRegAvatarUrl(uploaded.url);
+                    } catch (err) {
+                      setAvatarError(err instanceof Error ? err.message : 'Fotoğraf yüklenemedi.');
+                    } finally {
+                      setAvatarUploading(false);
+                      e.target.value = '';
+                    }
+                  }}
+                />
+                {regAvatarUrl && (
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => setRegAvatarUrl('')}
+                    title="Fotoğrafı Kaldır"
+                  >
+                    <Trash2 size={14} />
+                  </Button>
+                )}
+                <Button
+                  variant="outline"
+                  size="xs"
+                  pill
+                  disabled={avatarUploading}
+                  onClick={() => avatarFileRef.current?.click()}
+                >
+                  {avatarUploading ? 'Yükleniyor...' : regAvatarUrl ? 'Değiştir' : 'Fotoğraf Seç'}
+                </Button>
+              </div>
+
               {renderKvkkConsent()}
 
               <Button
@@ -1104,7 +1208,7 @@ export function AuthPage({
                   style={{ accentColor: 'var(--color-primary)' }}
                 />
                 <span>
-                  BR-1.3: Belge doğrulama servisine ulaşılamıyor (Hesabı
+                  Belge doğrulama servisine ulaşılamıyor (Hesabı
                   &quot;Onay Bekliyor&quot; olarak oluştur, yönetici manuel
                   onaylasın)
                 </span>

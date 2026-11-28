@@ -23,6 +23,7 @@ class RegisterRequest(BaseModel):
     office_phone: str | None = Field(default=None)
     agency_name: str | None = Field(default=None)
     logo_url: str | None = Field(default=None)
+    avatar_url: str | None = Field(default=None)
     city: str | None = Field(default=None)
     district: str | None = Field(default=None)
     neighborhood: str | None = Field(default=None)

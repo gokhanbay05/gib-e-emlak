@@ -14,7 +14,7 @@ router = APIRouter(
 )
 
 BR08_FAVORITE_AUTH_MESSAGE = (
-    "BR-08: İlanları favorilere ekleyebilmek için kayıtlı kullanıcı girişi yapılmalıdır."
+    "İlanları favorilere ekleyebilmek için kayıtlı kullanıcı girişi yapılmalıdır."
 )
 
 

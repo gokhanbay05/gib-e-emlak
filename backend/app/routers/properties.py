@@ -14,7 +14,7 @@ from app.core.validators import (
     normalize_tr_search,
     validate_tc_identity_no,
 )
-from app.models import Agency, Appointment, Customer, Favorite, Property, User
+from app.models import Agency, Appointment, ChatThread, Customer, Favorite, Property, User
 from app.schemas.property import (
     PropertyCreateRequest,
     PropertyStatusUpdateRequest,
@@ -387,7 +387,7 @@ def _validate_and_resolve_property(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=(
-                "BR-1.2 / BR-1.3: Yetki belgeniz 'Onay Bekliyor' durumundadır. "
+                "Yetki belgeniz 'Onay Bekliyor' durumundadır. "
                 "Yönetici manuel onayı tamamlanmadan ilan giremezsiniz."
             ),
         )
@@ -400,7 +400,7 @@ def _validate_and_resolve_property(
     owner: Customer | None = None
     if not payload.owner_customer_id or payload.owner_customer_id <= 0:
         field_errors["owner_customer_id"] = (
-            "BR-03: Sahipsiz gayrimenkul kaydedilemez. Lütfen geçerli bir mülk sahibi seçiniz."
+            "Sahipsiz gayrimenkul kaydedilemez. Lütfen geçerli bir mülk sahibi seçiniz."
         )
     else:
         owner = db.get(Customer, payload.owner_customer_id)
@@ -409,7 +409,7 @@ def _validate_and_resolve_property(
         ):
             owner = None
             field_errors["owner_customer_id"] = (
-                "BR-03: Sahipsiz gayrimenkul kaydedilemez. Lütfen geçerli bir mülk sahibi seçiniz."
+                "Sahipsiz gayrimenkul kaydedilemez. Lütfen geçerli bir mülk sahibi seçiniz."
             )
         else:
             raw_owner_types = (
@@ -434,7 +434,7 @@ def _validate_and_resolve_property(
     tc_ok, cleaned_tc, _tc_err = validate_tc_identity_no(candidate_tc)
     if not tc_ok and not is_draft:
         field_errors["owner_tc_identity_no"] = (
-            "BR-3.2: Mülk sahibinin 11 haneli T.C. Kimlik Numarası doğrulanmadan "
+            "Mülk sahibinin 11 haneli T.C. Kimlik Numarası doğrulanmadan "
             "ilan yayına alınamaz; yalnızca Taslak olarak kaydedilebilir."
         )
 
@@ -471,9 +471,9 @@ def _validate_and_resolve_property(
     if prop_status not in VALID_STATUSES:
         field_errors["status"] = "Geçerli bir ilan durumu seçiniz."
     elif listing_type == "SATILIK" and prop_status == "KIRALANDI":
-        field_errors["status"] = "BR-3.4: Satılık ilan 'Kiralandı' durumuna alınamaz."
+        field_errors["status"] = "Satılık ilan 'Kiralandı' durumuna alınamaz."
     elif listing_type == "KIRALIK" and prop_status == "SATILDI":
-        field_errors["status"] = "BR-3.4: Kiralık ilan 'Satıldı' durumuna alınamaz."
+        field_errors["status"] = "Kiralık ilan 'Satıldı' durumuna alınamaz."
 
     if payload.gross_sqm <= 0:
         field_errors["gross_sqm"] = "Brüt m² 0'dan büyük olmalıdır."
@@ -533,7 +533,7 @@ def _validate_and_resolve_property(
 
     if not is_draft and len(cleaned_images) < 1:
         field_errors["images"] = (
-            "BR-3.3: İlanın yayına alınabilmesi için en az 1 fotoğraf yüklenmelidir."
+            "İlanın yayına alınabilmesi için en az 1 fotoğraf yüklenmelidir."
         )
     elif len(cleaned_images) > 20:
         field_errors["images"] = "Bir ilana en fazla 20 fotoğraf yüklenebilir."
@@ -897,7 +897,7 @@ def get_property_info_sheet_data(
     current_user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    """BR-05: Yazıcı / PDF Kurumsal Bilgi Fişi verisini tek pakette döner."""
+    """Yazıcı / PDF Kurumsal Bilgi Fişi verisini tek pakette döner."""
     prop = db.get(Property, property_id)
     if prop is None:
         raise HTTPException(
@@ -1452,6 +1452,18 @@ def create_property(
         status_changed_at=utc_now() if prop_status in {"SATILDI", "KIRALANDI"} else None,
     )
     db.add(new_prop)
+    db.flush()
+    if owner.sell_request_status == "APPROVED" and owner.sell_request_property_id is None:
+        owner.sell_request_property_id = new_prop.id
+        sell_thread = db.scalar(
+            select(ChatThread).where(
+                ChatThread.agency_id == payload.agency_id,
+                ChatThread.customer_id == owner.id,
+                ChatThread.thread_type == "SELL_INQUIRY",
+            )
+        )
+        if sell_thread is not None and sell_thread.property_id is None:
+            sell_thread.property_id = new_prop.id
     db.commit()
     db.refresh(new_prop)
 
@@ -1587,24 +1599,24 @@ def update_property_status(
     if prop.listing_type == "SATILIK" and next_status == "KIRALANDI":
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="BR-3.4: Satılık ilan 'Kiralandı' durumuna alınamaz.",
+            detail="Satılık ilan 'Kiralandı' durumuna alınamaz.",
         )
     if prop.listing_type == "KIRALIK" and next_status == "SATILDI":
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="BR-3.4: Kiralık ilan 'Satıldı' durumuna alınamaz.",
+            detail="Kiralık ilan 'Satıldı' durumuna alınamaz.",
         )
 
     if next_status == "AKTIF":
         if not prop.is_owner_id_verified:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="BR-3.2: Mülk sahibi kimliği doğrulanmadan taslak ilan yayına alınamaz.",
+                detail="Mülk sahibi kimliği doğrulanmadan taslak ilan yayına alınamaz.",
             )
         if not prop.image_url and not prop.images_json:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="BR-3.3: İlanı yayına almak için en az 1 fotoğraf eklemelisiniz.",
+                detail="İlanı yayına almak için en az 1 fotoğraf eklemelisiniz.",
             )
 
     prev_status = prop.status
@@ -1739,6 +1751,15 @@ def ai_recommend_properties(
     gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
     if gemini_key and raw_prompt and not excluded_keys:
         try:
+            gemini_candidates = serialized_list
+            if detected_city:
+                city_only = [
+                    item
+                    for item in serialized_list
+                    if normalize_tr_search(item["city"]) == normalize_tr_search(detected_city)
+                ]
+                if city_only:
+                    gemini_candidates = city_only
             catalog_schema = [
                 {
                     "id": item["id"],
@@ -1756,7 +1777,7 @@ def ai_recommend_properties(
                     "description": item["agent_description"],
                     "image_url": item["image_url"],
                 }
-                for item in serialized_list
+                for item in gemini_candidates
             ]
             system_instruction = (
                 "Sen bir gayrimenkul yapay zeka uzmanısın. Sana verilen JSON ilan kataloğu "
@@ -1811,12 +1832,13 @@ def ai_recommend_properties(
             pass
 
     # Semantik Şema Analiz Motoru
-    scored_items = []
-    exact_match_found = False
+    strict_matches = []
+    fallback_matches = []
     for item in serialized_list:
         score = 25
         highlights: list[str] = []
         strict_ok = True
+        city_matched = False
         haystack = normalize_tr_search(
             f"{item['title']} {item['agent_description']} {item['city']} {item['district']} {item['neighborhood']} {item['room_count']} {item['property_type']}"
         )
@@ -1830,25 +1852,26 @@ def ai_recommend_properties(
                     else "Satılık Portföy"
                 )
             else:
-                score -= 18
+                score -= 45
                 strict_ok = False
 
         if detected_city:
             if normalize_tr_search(item["city"]) == normalize_tr_search(detected_city):
-                score += 22
+                score += 30
+                city_matched = True
                 highlights.append(f"{item['city']} İli")
             else:
-                score -= 12
+                score -= 60
                 strict_ok = False
 
         if detected_district:
             if normalize_tr_search(item["district"]) == normalize_tr_search(
                 detected_district
             ):
-                score += 22
+                score += 24
                 highlights.append(f"{item['district']} Bölgesi")
             else:
-                score -= 10
+                score -= 25
                 strict_ok = False
 
         if normalize_tr_search(item["neighborhood"].replace("Mah.", "")) in q:
@@ -1860,7 +1883,7 @@ def ai_recommend_properties(
                 score += 20
                 highlights.append(f"{detected_room} Oda Planı")
             else:
-                score -= 10
+                score -= 20
                 strict_ok = False
 
         if detected_max_price is not None:
@@ -1868,7 +1891,7 @@ def ai_recommend_properties(
                 score += 18
                 highlights.append("Bütçe Sınırına Uygun")
             else:
-                score -= 15
+                score -= 20
                 strict_ok = False
 
         semantic_rules = [
@@ -1888,9 +1911,6 @@ def ai_recommend_properties(
         hits = sum(1 for t in tokens if t in haystack)
         score += min(20, hits * 5)
 
-        if strict_ok and extracted_criteria:
-            exact_match_found = True
-
         final_score = max(25, min(98, score))
         if not highlights:
             highlights.append(f"{item['district']} / {item['city']}")
@@ -1901,21 +1921,35 @@ def ai_recommend_properties(
             f"{LISTING_LABELS.get(item['listing_type'], '')} {PROPERTY_TYPE_LABELS.get(item['property_type'], '')}, "
             f"{', '.join(highlights[:3])} özellikleriyle aramanıza %{final_score} oranında uyum sağlıyor."
         )
-        scored_items.append(
-            {
-                "property": item,
-                "score": final_score,
-                "explanation": explanation,
-                "highlights": highlights[:4],
-            }
-        )
+        entry = {
+            "property": item,
+            "score": final_score,
+            "explanation": explanation,
+            "highlights": highlights[:4],
+            "_city_matched": 1 if city_matched else 0,
+        }
+        if strict_ok and has_criteria:
+            strict_matches.append(entry)
+        else:
+            fallback_matches.append(entry)
 
-    scored_items.sort(key=lambda x: x["score"], reverse=True)
+    if strict_matches and has_criteria:
+        strict_matches.sort(key=lambda x: x["score"], reverse=True)
+        chosen = strict_matches[:4]
+        is_exact = True
+    else:
+        fallback_matches.sort(key=lambda x: (x["_city_matched"], x["score"]), reverse=True)
+        chosen = fallback_matches[:4]
+        is_exact = False
+
+    for entry in chosen:
+        entry.pop("_city_matched", None)
+
     return {
         "engine": "GİB e-Emlak Semantik Şema & Görsel Analiz Motoru",
         "extracted_criteria": extracted_criteria,
-        "is_exact_match": bool(exact_match_found and has_criteria),
+        "is_exact_match": is_exact,
         "message": guidance_message,
-        "recommendations": scored_items[:4],
+        "recommendations": chosen,
     }
 

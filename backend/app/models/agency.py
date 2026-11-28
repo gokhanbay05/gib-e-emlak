@@ -35,6 +35,8 @@ class Agency(Base):
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     work_start_hour: Mapped[int] = mapped_column(Integer, default=9, nullable=False)
     work_end_hour: Mapped[int] = mapped_column(Integer, default=18, nullable=False)
+    break_start_hour: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    break_end_hour: Mapped[int | None] = mapped_column(Integer, nullable=True)
     working_days: Mapped[str] = mapped_column(
         String(80), default="Pzt,Sal,Çar,Per,Cum,Cmt", nullable=False
     )

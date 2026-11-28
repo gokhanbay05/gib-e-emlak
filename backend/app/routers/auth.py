@@ -135,7 +135,7 @@ def register_user(payload: RegisterRequest, db: Session = Depends(get_db)) -> di
 
     if not payload.kvkk_accepted:
         field_errors["kvkk_accepted"] = (
-            "BR-1.6: KVKK Aydınlatma Metni ve Açık Rıza onaylanmadan kayıt tamamlanamaz."
+            "KVKK Aydınlatma Metni ve Açık Rıza onaylanmadan kayıt tamamlanamaz."
         )
 
     first_name = payload.first_name.strip()
@@ -153,7 +153,7 @@ def register_user(payload: RegisterRequest, db: Session = Depends(get_db)) -> di
     if not EMAIL_RE.match(normalized_email):
         field_errors["email"] = "Lütfen geçerli bir e-posta adresi giriniz."
     elif db.scalar(select(User).where(func.lower(User.email) == normalized_email)):
-        field_errors["email"] = "BR-02: Bu e-posta adresi sistemde zaten kayıtlı."
+        field_errors["email"] = "Bu e-posta adresi sistemde zaten kayıtlı."
 
     pwd_ok, pwd_err = validate_password_strength(payload.password)
     if not pwd_ok:
@@ -190,10 +190,10 @@ def register_user(payload: RegisterRequest, db: Session = Depends(get_db)) -> di
                 select(Agency).where(Agency.ttbs_document_no == cleaned_ttbs)
             ):
                 field_errors["ttbs_document_no"] = (
-                    "BR-1.5: Bu yetki belge numarası sistemde zaten kayıtlı."
+                    "Bu yetki belge numarası sistemde zaten kayıtlı."
                 )
             else:
-                ttbs_msg = "BR-1.3: Doğrulama servisine ulaşılamadı — Hesap 'Onay Bekliyor' durumunda oluşturuldu"
+                ttbs_msg = "Doğrulama servisine ulaşılamadı — Hesap 'Onay Bekliyor' durumunda oluşturuldu"
                 province_name = "Onay Bekliyor"
         else:
             ttbs_ok, province_name, ttbs_msg = validate_ttbs_number(
@@ -271,11 +271,13 @@ def register_user(payload: RegisterRequest, db: Session = Depends(get_db)) -> di
         db.add(new_agency)
         db.flush()
 
+        assigned_avatar = (payload.avatar_url or "").strip() or None
         new_user = User(
             full_name=full_name,
             email=normalized_email,
             password_hash=hash_password(payload.password),
             phone=formatted_phone,
+            avatar_url=assigned_avatar,
             role="AGENT",
             agency_id=new_agency.id,
             is_email_verified=False,
@@ -302,11 +304,13 @@ def register_user(payload: RegisterRequest, db: Session = Depends(get_db)) -> di
         db.add(new_customer)
         db.flush()
 
+        assigned_avatar = (payload.avatar_url or "").strip() or None
         new_user = User(
             full_name=full_name,
             email=normalized_email,
             password_hash=hash_password(payload.password),
             phone=formatted_phone,
+            avatar_url=assigned_avatar,
             role="CUSTOMER",
             customer_id=new_customer.id,
             is_email_verified=False,
@@ -484,7 +488,7 @@ def login_user(payload: LoginRequest, db: Session = Depends(get_db)) -> dict:
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail={
                 "message": (
-                    f"NFR-1.3: Çok fazla hatalı şifre denemesi nedeniyle hesabınız "
+                    f"Çok fazla hatalı şifre denemesi nedeniyle hesabınız "
                     f"{remaining_min} dakika süreyle kilitlenmiştir."
                 ),
                 "locked": True,
@@ -508,7 +512,7 @@ def login_user(payload: LoginRequest, db: Session = Depends(get_db)) -> dict:
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail={
                     "message": (
-                        f"NFR-1.3: Art arda {MAX_FAILED_ATTEMPTS} hatalı giriş denemesi "
+                        f"Art arda {MAX_FAILED_ATTEMPTS} hatalı giriş denemesi "
                         f"yapıldığı için hesabınız {LOCKOUT_MINUTES} dakika süreyle kilitlendi."
                     ),
                     "locked": True,
@@ -553,7 +557,7 @@ def login_user(payload: LoginRequest, db: Session = Depends(get_db)) -> dict:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={
-                "message": "BR-1.4: Giriş yapabilmek için e-posta adresinizi doğrulamalısınız.",
+                "message": "Giriş yapabilmek için e-posta adresinizi doğrulamalısınız.",
                 "verification_required": True,
                 "email": user.email,
                 "mail_sent": mail_sent,
@@ -677,7 +681,7 @@ def reset_password(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={
-                "message": "BR-1.7: Sıfırlama kodunun 30 dakikalık süresi dolmuştur. Lütfen yeni kod isteyiniz.",
+                "message": "Sıfırlama kodunun 30 dakikalık süresi dolmuştur. Lütfen yeni kod isteyiniz.",
                 "field_errors": {"code": "Kodun süresi dolmuş."},
             },
         )
@@ -815,7 +819,7 @@ def update_user_profile(
 
 @router.post("/api/verify/tc")
 def verify_tc_identity_endpoint(payload: dict) -> dict:
-    """BR-04: Nüfus ve Vatandaşlık İşleri (NVİ) Simülasyonu ile T.C. Kimlik doğrulaması."""
+    """Nüfus ve Vatandaşlık İşleri (NVİ) Simülasyonu ile T.C. Kimlik doğrulaması."""
     from app.core.validators import validate_tc_identity_no
 
     raw_tc = str(payload.get("tc_identity_no") or "").strip()

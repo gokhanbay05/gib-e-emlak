@@ -162,7 +162,7 @@ export function ReportsPage({ session }: ReportsPageProps) {
     }
     const diffDays = (e.getTime() - s.getTime()) / (1000 * 60 * 60 * 24);
     if (diffDays > 366) {
-      setRangeError('UC-6.1: En fazla 12 aylık tarih aralığı seçebilirsiniz.');
+      setRangeError('En fazla 12 aylık tarih aralığı seçebilirsiniz.');
       return;
     }
     setRangeError(null);
@@ -794,7 +794,7 @@ export function ReportsPage({ session }: ReportsPageProps) {
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Users size={18} color="var(--color-primary)" />
             <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700 }}>
-              Müşteri Tipi Dağılımı &amp; Dönem Yeni Kayıtları (FR-6.6)
+              Müşteri Tipi Dağılımı &amp; Dönem Yeni Kayıtları
             </h3>
           </div>
           <Badge variant="primary">
@@ -882,7 +882,7 @@ export function ReportsPage({ session }: ReportsPageProps) {
           >
             <Clock size={18} color="var(--color-primary)" />
             <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700 }}>
-              Randevu Saat Yoğunluğu (FR-6.2)
+              Randevu Saat Yoğunluğu
             </h3>
           </div>
           <div
@@ -952,7 +952,7 @@ export function ReportsPage({ session }: ReportsPageProps) {
           >
             <BarChart3 size={18} color="var(--color-primary)" />
             <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700 }}>
-              Randevu Tip, Amaç & Durum Kırılımı (FR-6.3)
+              Randevu Tip, Amaç & Durum Kırılımı
             </h3>
           </div>
           <div
@@ -971,7 +971,7 @@ export function ReportsPage({ session }: ReportsPageProps) {
               },
               { label: 'Mülk Görme', value: appointmentBreakdown.gosterim },
               {
-                label: 'Mülk Listeleme (BR-5.8)',
+                label: 'Mülk Listeleme',
                 value: appointmentBreakdown.listeleme,
               },
               {

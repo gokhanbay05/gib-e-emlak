@@ -183,7 +183,7 @@ export function SellRequestPage({
     if (!isValidTcIdentityNo(tcIdentityNo)) {
       setTcVerified(false);
       setTcVerifyMsg(
-        'Geçerli bir 11 haneli T.C. Kimlik Numarası giriniz (0 ile başlayamaz ve çift rakamla bitmelidir).',
+        'Geçerli bir 11 haneli T.C. Kimlik Numarası giriniz.',
       );
       return;
     }
@@ -205,7 +205,7 @@ export function SellRequestPage({
     }
     if (!isValidTcIdentityNo(tcIdentityNo)) {
       setError(
-        'BR-04: İlan/satış başvurusu için geçerli 11 haneli T.C. Kimlik Numarası girilmesi zorunludur.',
+        'İlan/satış başvurusu için geçerli 11 haneli T.C. Kimlik Numarası girilmesi zorunludur.',
       );
       return;
     }
@@ -610,7 +610,7 @@ export function SellRequestPage({
         {step === 4 && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <h3 style={{ margin: 0, fontSize: '17px', fontWeight: 700 }}>
-              Mülk Sahibi Kimlik Doğrulaması (BR-04) ve Başvuru Onayı
+              Mülk Sahibi Kimlik Doğrulaması ve Başvuru Onayı
             </h3>
 
             <div

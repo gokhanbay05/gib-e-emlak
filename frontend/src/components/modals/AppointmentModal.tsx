@@ -87,6 +87,8 @@ export function AppointmentModal({
   const [workingHours, setWorkingHours] = useState<{
     start_hour: number;
     end_hour: number;
+    break_start_hour?: number | null;
+    break_end_hour?: number | null;
     working_days: string[];
   }>({
     start_hour: 9,
@@ -187,8 +189,26 @@ export function AppointmentModal({
     for (const blk of blockedSlots) {
       markRange(blk.start_time, blk.end_time);
     }
+    if (
+      workingHours.break_start_hour != null &&
+      workingHours.break_end_hour != null
+    ) {
+      for (
+        let h = workingHours.break_start_hour;
+        h < workingHours.break_end_hour;
+        h += 1
+      ) {
+        taken.add(`${String(h).padStart(2, '0')}:00`);
+      }
+    }
     return taken;
-  }, [existingAppts, blockedSlots, date]);
+  }, [
+    existingAppts,
+    blockedSlots,
+    date,
+    workingHours.break_start_hour,
+    workingHours.break_end_hour,
+  ]);
 
   // Seçili tarih bugünse mevcut saatten önceki (veya başlamış) saatleri hesapla
   const pastHours = useMemo(() => {
@@ -240,7 +260,7 @@ export function AppointmentModal({
     }
     if (!isValidTcIdentityNo(tcIdentityNo)) {
       setError(
-        'Güvenlik ve sahtecilik önleme (BR-04) gereği geçerli 11 haneli T.C. Kimlik Numarası girmeniz zorunludur.',
+        'Güvenlik ve sahtecilik önleme gereği geçerli 11 haneli T.C. Kimlik Numarası girmeniz zorunludur.',
       );
       return;
     }

@@ -90,11 +90,34 @@ export function createAgencyAdvisorAccount(
   });
 }
 
+export function approveSellRequest(
+  agencyId: number,
+  customerId: number,
+): Promise<{ message: string; sell_request: AgencySellRequestSummary }> {
+  return apiRequest(`/api/agencies/${agencyId}/sell-requests/${customerId}/approve`, {
+    method: 'POST',
+  });
+}
+
+export function rejectSellRequest(
+  agencyId: number,
+  customerId: number,
+  reason?: string,
+): Promise<{ message: string; sell_request: AgencySellRequestSummary }> {
+  return apiRequest(`/api/agencies/${agencyId}/sell-requests/${customerId}/reject`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reason: reason || undefined }),
+  });
+}
+
 export function updateAgencyWorkingHours(
   agencyId: number,
   payload: {
     start_hour: number;
     end_hour: number;
+    break_start_hour?: number | null;
+    break_end_hour?: number | null;
     working_days: string[];
   },
 ): Promise<{
@@ -102,6 +125,8 @@ export function updateAgencyWorkingHours(
   working_hours: {
     start_hour: number;
     end_hour: number;
+    break_start_hour?: number | null;
+    break_end_hour?: number | null;
     working_days: string[];
   };
 }> {

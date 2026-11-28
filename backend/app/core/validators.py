@@ -75,10 +75,7 @@ def validate_tc_identity_no(tc_no: str) -> tuple[bool, str, str]:
     Kurallar: 11 rakam, 0 ile başlayamaz, çift rakamla biter, tüm haneler aynı olamaz.
     """
     cleaned = re.sub(r"\s+", "", tc_no or "")
-    error_msg = (
-        "Geçerli bir 11 haneli T.C. Kimlik Numarası giriniz "
-        "(0 ile başlayamaz ve çift rakamla bitmelidir)."
-    )
+    error_msg = "Geçerli bir 11 haneli T.C. Kimlik Numarası giriniz."
     if len(cleaned) != 11 or not cleaned.isdigit():
         return False, "", error_msg
     if cleaned[0] == "0":
@@ -173,14 +170,14 @@ def validate_ttbs_number(
         return (
             False,
             "",
-            "BR-01: Yetki Belgesi numarası 7 haneli sayısal olmalıdır (Örn: 0609412).",
+            "Yetki Belgesi numarası 7 haneli sayısal olmalıdır (Örn: 0609412).",
         )
 
     if cleaned in INVALID_TEST_TTBS_NUMBERS:
         return (
             False,
             "",
-            f"BR-01: '{cleaned}' numaralı Yetki Belgesi TTBS kayıtlarında İPTAL / GEÇERSİZ görünmektedir.",
+            f"'{cleaned}' numaralı Yetki Belgesi TTBS kayıtlarında İPTAL / GEÇERSİZ görünmektedir.",
         )
 
     province_code = int(cleaned[:2])
@@ -188,7 +185,7 @@ def validate_ttbs_number(
         return (
             False,
             "",
-            f"BR-01: İlk iki hane ({cleaned[:2]}) geçerli bir il plaka kodu (01-81) değildir.",
+            f"İlk iki hane ({cleaned[:2]}) geçerli bir il plaka kodu (01-81) değildir.",
         )
 
     if check_duplicate:
@@ -199,7 +196,7 @@ def validate_ttbs_number(
             return (
                 False,
                 "",
-                f"BR-01: '{cleaned}' numaralı Yetki Belgesi '{existing_agency.name}' adına zaten kayıtlıdır.",
+                f"'{cleaned}' numaralı Yetki Belgesi '{existing_agency.name}' adına zaten kayıtlıdır.",
             )
 
     province_name = PROVINCE_NAMES.get(province_code, f"{cleaned[:2]} İl Müdürlüğü")

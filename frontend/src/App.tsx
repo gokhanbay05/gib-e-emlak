@@ -461,12 +461,23 @@ export function App() {
                 localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(user));
               }}
               onSelectProperty={handleSelectProperty}
+              onOpenProperty={(propId) =>
+                navigateTo('property-detail', { propertyId: propId })
+              }
               onLogout={handleLogout}
               onNotify={showToast}
             />
           )}
 
-          {route.page === 'sell-request' && (
+          {route.page === 'sell-request' && session.role === 'VISITOR' && (
+            <AuthPage
+              initialTab="login"
+              authPromptMessage="Evini satmak veya kiraya vermek için lütfen üye girişi yapınız."
+              onLoginSuccess={handleLoginSuccess}
+            />
+          )}
+
+          {route.page === 'sell-request' && session.role !== 'VISITOR' && (
             <SellRequestPage
               session={session}
               onInspectAgency={(agId) => handleSelectAgency(agId)}

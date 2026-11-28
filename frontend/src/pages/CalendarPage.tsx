@@ -133,6 +133,9 @@ export function CalendarPage({
     'Cum',
     'Cmt',
   ]);
+  const [breakEnabled, setBreakEnabled] = useState(false);
+  const [breakStart, setBreakStart] = useState('12:00');
+  const [breakEnd, setBreakEnd] = useState('13:00');
   const [workModalOpen, setWorkModalOpen] = useState(false);
 
   // Seçili Randevu Düzenleme Modalı
@@ -187,6 +190,20 @@ export function CalendarPage({
         );
         if (Array.isArray(res.working_hours.working_days)) {
           setWorkingDays(res.working_hours.working_days);
+        }
+        if (
+          res.working_hours.break_start_hour != null &&
+          res.working_hours.break_end_hour != null
+        ) {
+          setBreakEnabled(true);
+          setBreakStart(
+            `${String(res.working_hours.break_start_hour).padStart(2, '0')}:00`,
+          );
+          setBreakEnd(
+            `${String(res.working_hours.break_end_hour).padStart(2, '0')}:00`,
+          );
+        } else {
+          setBreakEnabled(false);
         }
       }
     } catch {
@@ -465,6 +482,12 @@ export function CalendarPage({
       onNotify('Mesai bitiş saati başlangıçtan büyük olmalıdır.');
       return;
     }
+    const bStartH = Number(breakStart.split(':')[0]);
+    const bEndH = Number(breakEnd.split(':')[0]);
+    if (breakEnabled && (bStartH < startH || bEndH > endH || bEndH <= bStartH)) {
+      onNotify('Mola saatleri mesai saatleri içinde olmalı ve bitiş başlangıçtan büyük olmalıdır.');
+      return;
+    }
     if (workingDays.length === 0) {
       onNotify('En az bir çalışma günü seçmelisiniz.');
       return;
@@ -474,6 +497,8 @@ export function CalendarPage({
       const res = await updateAgencyWorkingHours(agencyId, {
         start_hour: startH,
         end_hour: endH,
+        break_start_hour: breakEnabled ? bStartH : null,
+        break_end_hour: breakEnabled ? bEndH : null,
         working_days: workingDays,
       });
       setWorkingDays(res.working_hours.working_days);
@@ -591,7 +616,7 @@ export function CalendarPage({
               <span
                 style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}
               >
-                BR-5.1: Talepler yalnızca onaylanır; müsait değilseniz ilgili
+                Talepler yalnızca onaylanır; müsait değilseniz ilgili
                 saati kapatınız (6 saat kala onaylanmayan talepler otomatik
                 düşer).
               </span>
@@ -1085,14 +1110,14 @@ export function CalendarPage({
 
                 {selectedAppt.status === 'AKTIF' && !selectedAppt.can_cancel && (
                   <div style={{ fontSize: '11.5px', color: 'var(--color-text-muted)' }}>
-                    BR-5.3: Randevuya 6 saatten az kaldığı için iptal seçeneği
+                    Randevuya 6 saatten az kaldığı için iptal seçeneği
                     pasifleştirilmiştir.
                   </div>
                 )}
 
                 {canAddNotesToSelected ? (
                   <Input
-                    label="Görüşme Notu (Yalnızca Emlakçı Görür — BR-5.7)"
+                    label="Görüşme Notu (Yalnızca Emlakçı Görür)"
                     multiline
                     rows={3}
                     maxLength={1000}
@@ -1111,7 +1136,7 @@ export function CalendarPage({
                       color: 'var(--color-text-muted)',
                     }}
                   >
-                    BR-5.7: Görüşme notu yalnızca tarihi geçmiş veya tamamlanmış
+                    Görüşme notu yalnızca tarihi geçmiş veya tamamlanmış
                     randevulara eklenebilir.
                   </div>
                 )}
@@ -1319,6 +1344,51 @@ export function CalendarPage({
                 );
               })}
             </div>
+          </div>
+
+          <div
+            style={{
+              paddingTop: '10px',
+              borderTop: '1px solid var(--color-border-subtle)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px',
+            }}
+          >
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                fontSize: '13px',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={breakEnabled}
+                onChange={(e) => setBreakEnabled(e.target.checked)}
+                style={{ width: '16px', height: '16px', accentColor: 'var(--color-primary)' }}
+              />
+              Öğle Arası / Mola Saatlerini Otomatik Kapat
+            </label>
+            {breakEnabled && (
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <Select
+                  label="Mola Başlangıcı"
+                  value={breakStart}
+                  onChange={setBreakStart}
+                  options={HOUR_OPTIONS}
+                />
+                <Select
+                  label="Mola Bitişi"
+                  value={breakEnd}
+                  onChange={setBreakEnd}
+                  options={HOUR_OPTIONS}
+                />
+              </div>
+            )}
           </div>
         </div>
       </Modal>

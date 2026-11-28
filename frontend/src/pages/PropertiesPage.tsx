@@ -12,7 +12,12 @@ import {
   ShieldCheck,
   Square,
 } from 'lucide-react';
-import { fetchAgencyById } from '../api/agencies';
+import {
+  approveSellRequest,
+  fetchAgencyById,
+  fetchAgencySellRequests,
+  rejectSellRequest,
+} from '../api/agencies';
 import { ApiError } from '../api/client';
 import { createCustomer, fetchCustomers } from '../api/customers';
 import {
@@ -31,6 +36,7 @@ import {
   uploadPropertyImageFile,
 } from '../api/properties';
 import {
+  Badge,
   Button,
   Card,
   Input,
@@ -45,6 +51,7 @@ import {
 } from '../lib/advisors';
 import { formatPriceTL, getPropertyGallery } from '../lib/utils';
 import type {
+  AgencySellRequestSummary,
   CustomerRecord,
   HeatingType,
   ListingType,
@@ -347,6 +354,8 @@ export function PropertiesPage({
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [liveAgency, setLiveAgency] = useState(session.agency ?? null);
+  const [sellRequests, setSellRequests] = useState<AgencySellRequestSummary[]>([]);
+  const [sellRequestBusyId, setSellRequestBusyId] = useState<number | null>(null);
 
   // FR-3.3: İlan formundan çıkmadan Hızlı Müşteri Ekleme alt modalı
   const [quickCustOpen, setQuickCustOpen] = useState(false);
@@ -380,13 +389,24 @@ export function PropertiesPage({
   };
 
   useEffect(() => {
+    if (statusFilter === 'SELL_REQUESTS') return;
     void loadPortfolio();
   }, [agencyId, statusFilter, listingTypeFilter, propertyTypeFilter]);
+
+  const loadSellRequests = async () => {
+    try {
+      const res = await fetchAgencySellRequests(agencyId);
+      setSellRequests(res.sell_requests);
+    } catch {
+      // ignore
+    }
+  };
 
   useEffect(() => {
     void fetchCustomers({ agency_id: agencyId })
       .then((res) => setCustomers(res.customers))
       .catch(() => {});
+    void loadSellRequests();
     void fetchProvinces()
       .then((res) => setProvinces(res.provinces))
       .catch(() => {});
@@ -485,6 +505,36 @@ export function PropertiesPage({
     setSelectedFeatures((prev) =>
       prev.includes(feat) ? prev.filter((f) => f !== feat) : [...prev, feat],
     );
+  };
+
+  const openCreateFromSellRequest = (req: AgencySellRequestSummary) => {
+    openCreateModal();
+    setOwnerId(req.customer_id);
+    setOwnerTc(req.tc_identity_no || '');
+    setListingType((req.listing_type === 'KIRALIK' ? 'KIRALIK' : 'SATILIK') as ListingType);
+    const pt = (['DAIRE', 'MUSTAKIL', 'VILLA', 'ISYERI', 'ARSA'].includes(req.property_type)
+      ? req.property_type
+      : 'DAIRE') as PropertyType;
+    setPropertyType(pt);
+    if (pt === 'ARSA') {
+      setRoomCount('-');
+      setBathroomCount('0');
+      setFloorNumber('0');
+      setBuildingFloors('0');
+      setSelectedFeatures([]);
+    } else {
+      setRoomCount(req.room_count || '3+1');
+    }
+    if (req.gross_sqm > 0) {
+      setGrossSqm(String(req.gross_sqm));
+      setNetSqm(String(Math.max(10, Math.round(req.gross_sqm * 0.85))));
+    }
+    if (req.expected_price > 0) {
+      setPrice(String(Math.round(req.expected_price)));
+    }
+    if (req.city) setCity(req.city);
+    if (req.district) setDistrict(req.district);
+    if (req.neighborhood) setNeighborhood(req.neighborhood);
   };
 
   const openCreateModal = () => {
@@ -827,7 +877,7 @@ export function PropertiesPage({
             disabled={isAgencyPendingApproval}
             title={
               isAgencyPendingApproval
-                ? 'Yetki belgeniz Onay Bekliyor durumundadır (BR-1.2 / BR-1.3)'
+                ? 'Yetki belgeniz Onay Bekliyor durumundadır'
                 : undefined
             }
             leftIcon={<Plus size={16} />}
@@ -850,7 +900,7 @@ export function PropertiesPage({
             fontWeight: 600,
           }}
         >
-          BR-1.2 / BR-1.3: Ofisinizin Taşınmaz Ticareti Yetki Belgesi şu an{' '}
+          Ofisinizin Taşınmaz Ticareti Yetki Belgesi şu an{' '}
           <strong>Onay Bekliyor</strong> durumundadır. Sistem yöneticisi
           belgenizi manuel olarak onaylayana kadar yeni ilan giremezsiniz.
         </Card>
@@ -881,6 +931,11 @@ export function PropertiesPage({
                 count: counts.KIRALANDI,
               },
               { value: 'PASIF', label: 'Pasif', count: counts.PASIF },
+              {
+                value: 'SELL_REQUESTS',
+                label: 'Gelen Başvurular',
+                count: sellRequests.filter((s) => (s.status || 'PENDING') === 'PENDING').length,
+              },
             ]}
           />
 
@@ -947,7 +1002,136 @@ export function PropertiesPage({
         </div>
       </Card>
 
-      {/* İlan Kartları Listesi */}
+      {/* İlan Kartları Listesi veya Gelen Satış/Kiralama Başvuruları */}
+      {statusFilter === 'SELL_REQUESTS' ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          {sellRequests.length === 0 ? (
+            <Card padding="lg">
+              <div style={{ textAlign: 'center', padding: '20px 12px', color: 'var(--color-text-muted)', fontSize: '14px' }}>
+                Ofisinize iletilmiş ev satış / kiralama başvurusu bulunmuyor.
+              </div>
+            </Card>
+          ) : (
+            sellRequests.map((req) => {
+              const reqStatus = req.status || 'PENDING';
+              const busy = sellRequestBusyId === req.customer_id;
+              return (
+                <Card key={req.reference_no} padding="md">
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      justifyContent: 'space-between',
+                      gap: '14px',
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <div style={{ flex: '1 1 320px', minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '6px' }}>
+                        <Badge variant="primary">{req.reference_no}</Badge>
+                        <Badge
+                          variant={
+                            reqStatus === 'APPROVED'
+                              ? 'verified'
+                              : reqStatus === 'REJECTED'
+                                ? 'danger'
+                                : 'warning'
+                          }
+                        >
+                          {reqStatus === 'APPROVED'
+                            ? 'Onaylandı'
+                            : reqStatus === 'REJECTED'
+                              ? 'Reddedildi'
+                              : 'Onay Bekliyor'}
+                        </Badge>
+                        <span style={{ fontWeight: 700, fontSize: '14.5px' }}>
+                          {formatListingTypeLabel(req.listing_type)}{' '}
+                          {formatPropertyTypeLabel(req.property_type)} • {req.room_count} ({req.gross_sqm} m²)
+                        </span>
+                      </div>
+                      <div style={{ fontSize: '13px', color: 'var(--color-text-body)', marginBottom: '4px' }}>
+                        <strong>Mülk Sahibi:</strong> {req.owner_full_name} • {req.mobile_phone}
+                      </div>
+                      <div style={{ fontSize: '12.5px', color: 'var(--color-text-muted)' }}>
+                        {req.neighborhood}, {req.district} / {req.city} • Beklenen Fiyat:{' '}
+                        <strong style={{ color: 'var(--color-primary)' }}>
+                          {formatPriceTL(req.expected_price)}
+                        </strong>
+                      </div>
+                      {req.notes && (
+                        <div style={{ fontSize: '12px', color: 'var(--color-text-muted)', marginTop: '6px' }}>
+                          {req.notes}
+                        </div>
+                      )}
+                    </div>
+
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                      {reqStatus === 'PENDING' && (
+                        <>
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            pill
+                            disabled={busy}
+                            onClick={async () => {
+                              setSellRequestBusyId(req.customer_id);
+                              try {
+                                const res = await approveSellRequest(agencyId, req.customer_id);
+                                onNotify(res.message);
+                                await loadSellRequests();
+                              } catch (err) {
+                                onNotify(err instanceof Error ? err.message : 'Başvuru onaylanamadı.');
+                              } finally {
+                                setSellRequestBusyId(null);
+                              }
+                            }}
+                          >
+                            Kabul Et
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            pill
+                            disabled={busy}
+                            onClick={async () => {
+                              setSellRequestBusyId(req.customer_id);
+                              try {
+                                const res = await rejectSellRequest(agencyId, req.customer_id);
+                                onNotify(res.message);
+                                await loadSellRequests();
+                              } catch (err) {
+                                onNotify(err instanceof Error ? err.message : 'Başvuru reddedilemedi.');
+                              } finally {
+                                setSellRequestBusyId(null);
+                              }
+                            }}
+                          >
+                            Reddet
+                          </Button>
+                        </>
+                      )}
+                      {reqStatus === 'APPROVED' && !req.property_id && (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          pill
+                          leftIcon={<Plus size={14} />}
+                          onClick={() => openCreateFromSellRequest(req)}
+                        >
+                          İlan Olarak Hazırla
+                        </Button>
+                      )}
+                      {req.property_id && (
+                        <Badge variant="verified">İlan Yayına Alındı (#{req.property_id})</Badge>
+                      )}
+                    </div>
+                  </div>
+                </Card>
+              );
+            })
+          )}
+        </div>
+      ) : (
       <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
         {filteredList.length === 0 ? (
           <Card padding="lg">
@@ -1145,7 +1329,7 @@ export function PropertiesPage({
                           : [...prev, p.id],
                       )
                     }
-                    title="Toplu Portföy Broşürüne Ekle/Çıkar (FR-4.9)"
+                    title="Toplu Portföy Broşürüne Ekle/Çıkar"
                   >
                     {selectedBrochureIds.includes(p.id)
                       ? 'Broşürde ✓'
@@ -1182,6 +1366,7 @@ export function PropertiesPage({
         })
         )}
       </div>
+      )}
 
       {/* Ortalanmış Tam Kapsamlı İlan Ekleme / Düzenleme Modalı */}
       <Modal
@@ -1277,7 +1462,7 @@ export function PropertiesPage({
                   setQuickCustOpen(true);
                 }}
               >
-                + Hızlı Müşteri Ekle
+                Hızlı Müşteri Ekle
               </Button>
             </div>
             <Input
@@ -1347,6 +1532,7 @@ export function PropertiesPage({
                   setBathroomCount('0');
                   setFloorNumber('0');
                   setBuildingFloors('0');
+                  setSelectedFeatures([]);
                 } else if (roomCount === '-') {
                   setRoomCount('3+1');
                 }
@@ -1592,8 +1778,22 @@ export function PropertiesPage({
                 marginBottom: '8px',
               }}
             >
-              İç ve Dış Özellikler ({selectedFeatures.length} Seçili)
+              İç ve Dış Özellikler ({propertyType === 'ARSA' ? 0 : selectedFeatures.length} Seçili)
             </div>
+            {propertyType === 'ARSA' ? (
+              <div
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: '10px',
+                  backgroundColor: 'var(--color-bg-surface-alt)',
+                  border: '1px solid var(--color-border-subtle)',
+                  fontSize: '12.5px',
+                  color: 'var(--color-text-muted)',
+                }}
+              >
+                Arsa türünde konut iç/dış özellikleri seçilemez.
+              </div>
+            ) : (
             <div
               style={{
                 display: 'grid',
@@ -1639,6 +1839,7 @@ export function PropertiesPage({
                 );
               })}
             </div>
+            )}
           </div>
 
           {/* 7. Adres, Harita Konumu (NFR-3.4), Açıklama ve Cihazdan Görsel Yükleme */}

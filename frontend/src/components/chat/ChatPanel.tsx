@@ -13,6 +13,7 @@ import '../../css/pages/Chat.css';
 export interface ChatPanelProps {
   session: UserSession;
   initialThreadId?: number | null;
+  onOpenProperty?: (propertyId: number) => void;
   onNotify?: (msg: string) => void;
 }
 
@@ -20,7 +21,12 @@ export interface ChatPanelProps {
  * Alıcı ↔ Emlak Danışmanı (randevu sonrası) ve Satıcı/Kiralayan ↔ Emlak Ofisi
  * arasında doğrudan uygulama içi mesajlaşma paneli.
  */
-export function ChatPanel({ session, initialThreadId, onNotify }: ChatPanelProps) {
+export function ChatPanel({
+  session,
+  initialThreadId,
+  onOpenProperty,
+  onNotify,
+}: ChatPanelProps) {
   const isAgent = session.role === 'AGENT';
   const [threads, setThreads] = useState<ChatThreadRecord[]>([]);
   const [activeThreadId, setActiveThreadId] = useState<number | null>(
@@ -281,17 +287,43 @@ export function ChatPanel({ session, initialThreadId, onNotify }: ChatPanelProps
                       ? activeThread.customer_name
                       : `${activeThread.agency_name} — ${activeThread.advisor_name || 'Danışman'}`}
                   </div>
-                  <div
-                    style={{
-                      fontSize: '12px',
-                      color: 'var(--color-text-muted)',
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                    }}
-                  >
-                    {activeThread.property_title || activeThread.subject}
-                  </div>
+                  {activeThread.property_id && onOpenProperty ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpenProperty(activeThread.property_id!)}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        padding: 0,
+                        border: 'none',
+                        background: 'none',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        color: 'var(--color-primary)',
+                        cursor: 'pointer',
+                        textDecoration: 'underline',
+                        maxWidth: '100%',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {activeThread.property_title || activeThread.subject}
+                    </button>
+                  ) : (
+                    <div
+                      style={{
+                        fontSize: '12px',
+                        color: 'var(--color-text-muted)',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                    >
+                      {activeThread.property_title || activeThread.subject}
+                    </div>
+                  )}
                 </div>
               </div>
 

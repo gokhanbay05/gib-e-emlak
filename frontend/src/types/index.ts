@@ -62,6 +62,8 @@ export interface AgencyRecord {
   working_hours?: {
     start_hour: number;
     end_hour: number;
+    break_start_hour?: number | null;
+    break_end_hour?: number | null;
     working_days: string[];
   };
   review_stats?: {
@@ -431,6 +433,8 @@ export interface AgencySellRequestSummary {
   customer_id: number;
   owner_full_name: string;
   mobile_phone: string;
+  email?: string;
+  tc_identity_no?: string;
   listing_type: string;
   property_type: string;
   room_count: string;
@@ -440,6 +444,9 @@ export interface AgencySellRequestSummary {
   district: string;
   neighborhood: string;
   notes: string;
+  status?: 'PENDING' | 'APPROVED' | 'REJECTED';
+  rejection_reason?: string;
+  property_id?: number | null;
   created_at: string;
 }
 
@@ -513,6 +520,8 @@ export interface CalendarOverviewResponse {
   working_hours: {
     start_hour: number;
     end_hour: number;
+    break_start_hour?: number | null;
+    break_end_hour?: number | null;
     working_days?: string[];
   };
 }

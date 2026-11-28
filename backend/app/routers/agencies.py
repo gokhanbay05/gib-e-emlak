@@ -4,6 +4,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.mailer import send_email_message
 from app.core.security import assert_agency_access, get_current_user, require_agent
 from app.core.validators import (
     DIGIT_RE,
@@ -110,6 +111,8 @@ def serialize_agency(agency: Agency, db: Session) -> dict:
         "working_hours": {
             "start_hour": agency.work_start_hour or 9,
             "end_hour": agency.work_end_hour or 18,
+            "break_start_hour": agency.break_start_hour,
+            "break_end_hour": agency.break_end_hour,
             "working_days": work_days,
         },
         "review_stats": {
@@ -136,7 +139,7 @@ def list_pending_ttbs_agencies(
     current_user: User = Depends(require_agent),
     db: Session = Depends(get_db),
 ) -> dict:
-    """BR-1.3: Belge doğrulama servisine ulaşılamadığı için 'Onay Bekliyor' durumundaki ofisleri listeler."""
+    """Belge doğrulama servisine ulaşılamadığı için 'Onay Bekliyor' durumundaki ofisleri listeler."""
     if int(current_user.agency_id or 0) != 1:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -161,7 +164,7 @@ def approve_agency_ttbs(
     current_user: User = Depends(require_agent),
     db: Session = Depends(get_db),
 ) -> dict:
-    """BR-1.3: Sistem yöneticisi 'Onay Bekliyor' durumundaki emlak ofisini manuel olarak onaylar."""
+    """Sistem yöneticisi 'Onay Bekliyor' durumundaki emlak ofisini manuel olarak onaylar."""
     if int(current_user.agency_id or 0) != 1:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -320,6 +323,8 @@ def _serialize_sell_request(customer: Customer, agency: Agency) -> dict:
         "customer_id": customer.id,
         "owner_full_name": f"{customer.first_name} {customer.last_name}".strip(),
         "mobile_phone": customer.mobile_phone,
+        "email": customer.email or "",
+        "tc_identity_no": customer.tc_identity_no or "",
         "listing_type": listing_type,
         "property_type": property_type,
         "room_count": room_count,
@@ -329,6 +334,9 @@ def _serialize_sell_request(customer: Customer, agency: Agency) -> dict:
         "district": district,
         "neighborhood": neighborhood,
         "notes": raw_notes,
+        "status": customer.sell_request_status or "PENDING",
+        "rejection_reason": customer.sell_request_rejection_reason or "",
+        "property_id": customer.sell_request_property_id,
         "created_at": customer.created_at.isoformat() if customer.created_at else "",
     }
 
@@ -439,7 +447,7 @@ def create_agency_sell_request(
     is_tc_verified = False
     if not payload.tc_identity_no or not payload.tc_identity_no.strip():
         field_errors["tc_identity_no"] = (
-            "BR-04: Mülk satış / kiralama başvurusu için 11 haneli T.C. Kimlik Numarası zorunludur."
+            "Mülk satış / kiralama başvurusu için 11 haneli T.C. Kimlik Numarası zorunludur."
         )
     else:
         tc_ok, normalized_tc, tc_err = validate_tc_identity_no(payload.tc_identity_no)
@@ -514,57 +522,167 @@ def create_agency_sell_request(
         customer_type=customer_type,
         source="SELF_KAYIT",
         notes=notes,
+        sell_request_status="PENDING",
     )
     db.add(customer)
-    db.flush()
-
-    # Satıcı / Mülk Sahibi emlak ofisi yetkilisine her zaman doğrudan yazabilsin (Sohbet Odası aç)
-    seller_thread = ChatThread(
-        agency_id=agency.id,
-        customer_id=customer.id,
-        advisor_name=agency.authorized_person,
-        thread_type="SELL_INQUIRY",
-        subject=f"{listing_type} {property_type} Satış Başvurusu ({district}/{city})",
-    )
-    db.add(seller_thread)
-    db.flush()
-
-    db.add(
-        ChatMessage(
-            thread_id=seller_thread.id,
-            sender_role="AGENT",
-            sender_name=agency.authorized_person,
-            content=(
-                f"Merhaba {first_name} {last_name}, {district}/{city} bölgesindeki "
-                f"{room_count} ({payload.gross_sqm} m²) taşınmaz başvurunuz ekibimize ulaştı. "
-                f"Ekspertiz ve süreç hakkında buradan doğrudan bize yazabilirsiniz."
-            ),
-        )
-    )
-
     db.commit()
     db.refresh(customer)
 
     return {
-        "message": "Gayrimenkul satış/kiralama başvurunuz yetki belgeli emlak işletmesine başarıyla iletildi.",
-        "sell_request": {
-            "reference_no": f"BASVURU-{agency.id:02d}-{customer.id:04d}",
-            "agency_id": agency.id,
-            "agency_name": agency.name,
-            "customer_id": customer.id,
-            "owner_full_name": f"{customer.first_name} {customer.last_name}".strip(),
-            "mobile_phone": customer.mobile_phone,
-            "listing_type": listing_type,
-            "property_type": property_type,
-            "room_count": room_count,
-            "gross_sqm": payload.gross_sqm,
-            "expected_price": float(payload.expected_price),
-            "city": city,
-            "district": district,
-            "neighborhood": neighborhood,
-            "notes": customer.notes or "",
-            "created_at": customer.created_at.isoformat() if customer.created_at else "",
-        },
+        "message": "Gayrimenkul satış/kiralama başvurunuz yetki belgeli emlak işletmesine iletildi. Ofis onayladığında bilgilendirileceksiniz.",
+        "sell_request": _serialize_sell_request(customer, agency),
+    }
+
+
+@router.post("/{agency_id}/sell-requests/{customer_id}/approve")
+def approve_sell_request(
+    agency_id: int,
+    customer_id: int,
+    current_user: User = Depends(require_agent),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Emlakçı müşterinin satış/kiralama başvurusunu kabul eder ve sohbet odasını açar."""
+    assert_agency_access(current_user, agency_id)
+    agency = db.get(Agency, agency_id)
+    if agency is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Emlak işletmesi kaydı bulunamadı.",
+        )
+
+    cust = db.get(Customer, customer_id)
+    if cust is None or cust.agency_id != agency_id or cust.customer_type not in {"SATICI", "KIRALAYAN"}:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Satış/kiralama başvurusu bulunamadı.",
+        )
+
+    if cust.sell_request_status == "REJECTED":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Daha önce reddedilen başvuru onaylanamaz.",
+        )
+
+    cust.sell_request_status = "APPROVED"
+    cust.sell_request_rejection_reason = None
+
+    existing_thread = db.scalar(
+        select(ChatThread).where(
+            ChatThread.agency_id == agency.id,
+            ChatThread.customer_id == cust.id,
+            ChatThread.thread_type == "SELL_INQUIRY",
+        )
+    )
+    if existing_thread is None:
+        serialized = _serialize_sell_request(cust, agency)
+        seller_thread = ChatThread(
+            agency_id=agency.id,
+            customer_id=cust.id,
+            property_id=cust.sell_request_property_id,
+            advisor_name=agency.authorized_person,
+            thread_type="SELL_INQUIRY",
+            subject=f"{serialized['listing_type']} {serialized['property_type']} Başvurusu ({serialized['district']}/{serialized['city']})",
+        )
+        db.add(seller_thread)
+        db.flush()
+        db.add(
+            ChatMessage(
+                thread_id=seller_thread.id,
+                sender_role="AGENT",
+                sender_name=current_user.full_name or agency.authorized_person,
+                content=(
+                    f"Merhaba {cust.first_name} {cust.last_name}, {serialized['district']}/{serialized['city']} bölgesindeki "
+                    f"taşınmaz başvurunuz ofisimiz tarafından onaylandı. İlan hazırlığı ve detaylar için buradan bizimle iletişime geçebilirsiniz."
+                ),
+            )
+        )
+
+    db.commit()
+    db.refresh(cust)
+
+    if cust.email:
+        try:
+            send_email_message(
+                to_email=cust.email,
+                subject=f"{agency.name} — Satış/Kiralama Başvurunuz Onaylandı",
+                html_body=(
+                    f"<p>Merhaba <strong>{cust.first_name} {cust.last_name}</strong>,</p>"
+                    f"<p><strong>{agency.name}</strong> ofisine yaptığınız <strong>BASVURU-{agency.id:02d}-{cust.id:04d}</strong> "
+                    f"numaralı başvurunuz onaylanmıştır. Danışmanınızla uygulama içi mesajlar üzerinden doğrudan görüşebilirsiniz.</p>"
+                ),
+                text_body=(
+                    f"Merhaba {cust.first_name} {cust.last_name}, {agency.name} ofisine yaptığınız "
+                    f"BASVURU-{agency.id:02d}-{cust.id:04d} numaralı başvurunuz onaylanmıştır."
+                ),
+            )
+        except Exception:
+            pass
+
+    return {
+        "message": "Başvuru onaylandı ve satıcı ile sohbet kanalı açıldı.",
+        "sell_request": _serialize_sell_request(cust, agency),
+    }
+
+
+@router.post("/{agency_id}/sell-requests/{customer_id}/reject")
+def reject_sell_request(
+    agency_id: int,
+    customer_id: int,
+    payload: dict | None = None,
+    current_user: User = Depends(require_agent),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Emlakçı müşterinin satış/kiralama başvurusunu reddeder."""
+    assert_agency_access(current_user, agency_id)
+    agency = db.get(Agency, agency_id)
+    if agency is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Emlak işletmesi kaydı bulunamadı.",
+        )
+
+    cust = db.get(Customer, customer_id)
+    if cust is None or cust.agency_id != agency_id or cust.customer_type not in {"SATICI", "KIRALAYAN"}:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Satış/kiralama başvurusu bulunamadı.",
+        )
+
+    if cust.sell_request_status == "APPROVED" or cust.sell_request_property_id is not None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Onaylanmış veya ilana dönüştürülmüş başvuru reddedilemez.",
+        )
+
+    reason = str((payload or {}).get("reason") or "").strip() or (
+        "Ofisimiz şu an bu portföy için hizmet verememektedir."
+    )
+    cust.sell_request_status = "REJECTED"
+    cust.sell_request_rejection_reason = reason
+    db.commit()
+    db.refresh(cust)
+
+    if cust.email:
+        try:
+            send_email_message(
+                to_email=cust.email,
+                subject=f"{agency.name} — Satış/Kiralama Başvurunuz Hakkında",
+                html_body=(
+                    f"<p>Merhaba <strong>{cust.first_name} {cust.last_name}</strong>,</p>"
+                    f"<p><strong>BASVURU-{agency.id:02d}-{cust.id:04d}</strong> numaralı başvurunuz şu aşamada kabul edilememiştir.</p>"
+                    f"<p><strong>Not:</strong> {reason}</p>"
+                ),
+                text_body=(
+                    f"Merhaba {cust.first_name} {cust.last_name}, BASVURU-{agency.id:02d}-{cust.id:04d} "
+                    f"numaralı başvurunuz şu aşamada kabul edilememiştir. Not: {reason}"
+                ),
+            )
+        except Exception:
+            pass
+
+    return {
+        "message": "Başvuru reddedildi ve müşteriye bilgilendirme kaydedildi.",
+        "sell_request": _serialize_sell_request(cust, agency),
     }
 
 
@@ -663,6 +781,19 @@ def update_agency_working_hours(
             detail="Mesai bitiş saati başlangıç saatinden büyük olmalıdır.",
         )
 
+    raw_break_start = payload.get("break_start_hour")
+    raw_break_end = payload.get("break_end_hour")
+    break_start: int | None = None
+    break_end: int | None = None
+    if raw_break_start not in (None, "") and raw_break_end not in (None, ""):
+        break_start = int(raw_break_start)
+        break_end = int(raw_break_end)
+        if break_start < start_hour or break_end > end_hour or break_end <= break_start:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Mola saatleri mesai saatleri içinde olmalı ve bitiş saati başlangıçtan büyük olmalıdır.",
+            )
+
     raw_days = payload.get("working_days") or []
     if isinstance(raw_days, list) and len(raw_days) > 0:
         days_csv = ",".join(str(d).strip() for d in raw_days if str(d).strip())
@@ -671,6 +802,8 @@ def update_agency_working_hours(
 
     agency.work_start_hour = start_hour
     agency.work_end_hour = end_hour
+    agency.break_start_hour = break_start
+    agency.break_end_hour = break_end
     agency.working_days = days_csv
     db.commit()
     db.refresh(agency)
@@ -680,6 +813,8 @@ def update_agency_working_hours(
         "working_hours": {
             "start_hour": agency.work_start_hour,
             "end_hour": agency.work_end_hour,
+            "break_start_hour": agency.break_start_hour,
+            "break_end_hour": agency.break_end_hour,
             "working_days": [d.strip() for d in days_csv.split(",") if d.strip()],
         },
     }

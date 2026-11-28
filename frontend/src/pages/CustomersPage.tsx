@@ -286,7 +286,7 @@ export function CustomersPage({
   const toggleType = (t: CustomerType) => {
     setSelectedTypes((prev) => {
       if (prev.includes(t)) {
-        if (prev.length === 1) return prev; // En az 1 tip zorunlu (BR-2.2)
+        if (prev.length === 1) return prev; // En az 1 tip zorunlu
         return prev.filter((item) => item !== t);
       }
       return [...prev, t];
@@ -1296,7 +1296,7 @@ export function CustomersPage({
             >
               <div style={{ flex: '1 1 220px', minWidth: 0 }}>
                 <div style={{ fontWeight: 800, fontSize: '13.5px' }}>
-                  Arama Talebi Bilgileri Eksik (UC-2.3)
+                  Arama Talebi Bilgileri Eksik
                 </div>
                 <div style={{ fontSize: '12.5px', marginTop: '3px', lineHeight: 1.45 }}>
                   Bu müşteri için bütçe, konum, mülk türü veya oda sayısı gibi
@@ -1873,7 +1873,14 @@ export function CustomersPage({
                 )}
               </div>
 
-              {/* Randevular ve Görüşme Notları (appointments) */}
+              {/* Randevular ve Görüşme Notları (yalnızca satıcı/kiralayan olup randevusu 0 olanlarda gizlenir) */}
+              {!(
+                detailCustomer.appointments.length === 0 &&
+                (detailCustomer.customer_types && detailCustomer.customer_types.length > 0
+                  ? detailCustomer.customer_types
+                  : [detailCustomer.customer_type]
+                ).every((t) => t === 'SATICI' || t === 'KIRALAYAN')
+              ) && (
               <div>
                 <div
                   style={{
@@ -1981,6 +1988,7 @@ export function CustomersPage({
                   </div>
                 )}
               </div>
+              )}
             </>
           )}
         </div>

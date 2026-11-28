@@ -155,7 +155,7 @@ def _validate_customer_fields(
     )
     if not normalized_types:
         field_errors["customer_type"] = (
-            "BR-2.2: En az bir geçerli müşteri tipi seçiniz "
+            "En az bir geçerli müşteri tipi seçiniz "
             "(Alıcı, Satıcı, Kiralık Mülk Sahibi veya Kiracı)."
         )
 
@@ -190,7 +190,7 @@ def _validate_customer_fields(
             is_tc_verified = True
     elif needs_tc:
         field_errors["tc_identity_no"] = (
-            "BR-2.5: Satıcı ve Kiralık Mülk Sahibi müşteri tipleri için "
+            "Satıcı ve Kiralık Mülk Sahibi müşteri tipleri için "
             "11 haneli T.C. Kimlik Numarası zorunludur."
         )
 
@@ -244,7 +244,7 @@ def _validate_customer_fields(
                     status_code=status.HTTP_409_CONFLICT,
                     detail={
                         "message": (
-                            f"BR-2.3: Bu cep telefonu numarası ofisinizde "
+                            f"Bu cep telefonu numarası ofisinizde "
                             f"'{full_existing}' adıyla zaten kayıtlı."
                         ),
                         "existing_customer_id": existing.id,
@@ -324,7 +324,7 @@ def _assert_customer_access(
     if require_owner:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="BR-2.1: Bu işlem yalnızca müşterinin kayıtlı olduğu emlak işletmesi tarafından yapılabilir.",
+            detail="Bu işlem yalnızca müşterinin kayıtlı olduğu emlak işletmesi tarafından yapılabilir.",
         )
     has_appt = db.scalar(
         select(Appointment.id)
@@ -635,7 +635,7 @@ def delete_customer(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=(
-                f"BR-2.4: Bu müşteriye bağlı {owned_count} adet mülk kaydı bulunduğu için "
+                f"Bu müşteriye bağlı {owned_count} adet mülk kaydı bulunduğu için "
                 "silinemez. Önce bağlı mülkleri başka bir müşteriye aktarın veya pasife alın."
             ),
         )
@@ -690,7 +690,7 @@ def match_customer_properties(
     if not allowed_listing_types:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="BR-2.6: Yapay zekâ mülk eşleştirmesi yalnızca Alıcı veya Kiracı tipindeki müşteriler için çalışır.",
+            detail="Yapay zekâ mülk eşleştirmesi yalnızca Alıcı veya Kiracı tipindeki müşteriler için çalışır.",
         )
 
     demand = _parse_demand(customer) or {}

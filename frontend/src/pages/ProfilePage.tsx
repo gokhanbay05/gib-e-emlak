@@ -57,6 +57,7 @@ export interface ProfilePageProps {
   onTabChange?: (tab: ProfileTabKey) => void;
   onSessionUpdate: (user: UserSession) => void;
   onSelectProperty: (property: PropertyRecord) => void;
+  onOpenProperty?: (propertyId: number) => void;
   onLogout: () => void;
   onNotify: (msg: string) => void;
 }
@@ -71,6 +72,7 @@ export function ProfilePage({
   onTabChange,
   onSessionUpdate,
   onSelectProperty,
+  onOpenProperty,
   onLogout,
   onNotify,
 }: ProfilePageProps) {
@@ -633,6 +635,21 @@ export function ProfilePage({
                       }}
                     >
                       <Badge variant="primary">{req.reference_no}</Badge>
+                      <Badge
+                        variant={
+                          req.status === 'APPROVED'
+                            ? 'verified'
+                            : req.status === 'REJECTED'
+                              ? 'danger'
+                              : 'warning'
+                        }
+                      >
+                        {req.status === 'APPROVED'
+                          ? 'Onaylandı'
+                          : req.status === 'REJECTED'
+                            ? 'Reddedildi'
+                            : 'Onay Bekliyor'}
+                      </Badge>
                       <span style={{ fontWeight: 700, fontSize: '14.5px' }}>
                         {formatListingTypeLabel(req.listing_type)}{' '}
                         {formatPropertyTypeLabel(req.property_type)} •{' '}
@@ -648,6 +665,43 @@ export function ProfilePage({
                     >
                       {req.district} / {req.city} ({req.neighborhood}) • Yetkili
                       Ofis: <strong>{req.agency_name}</strong>
+                    </div>
+                    {req.status === 'REJECTED' && req.rejection_reason && (
+                      <div
+                        style={{
+                          fontSize: '12px',
+                          color: 'var(--color-danger-text)',
+                          marginTop: '4px',
+                        }}
+                      >
+                        Red Notu: {req.rejection_reason}
+                      </div>
+                    )}
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '8px' }}>
+                      {req.status === 'APPROVED' && (
+                        <Button
+                          variant="outline"
+                          size="xs"
+                          pill
+                          leftIcon={<MessageSquare size={12} />}
+                          onClick={() => {
+                            setActiveTab('messages');
+                            onTabChange?.('messages');
+                          }}
+                        >
+                          Danışmana Yaz
+                        </Button>
+                      )}
+                      {req.property_id && onOpenProperty && (
+                        <Button
+                          variant="outline-primary"
+                          size="xs"
+                          pill
+                          onClick={() => onOpenProperty(req.property_id!)}
+                        >
+                          Yayındaki İlanı Gör
+                        </Button>
+                      )}
                     </div>
                   </div>
                   <div
@@ -671,6 +725,7 @@ export function ProfilePage({
         <ChatPanel
           session={session}
           initialThreadId={selectedChatThreadId}
+          onOpenProperty={onOpenProperty}
           onNotify={onNotify}
         />
       )}

@@ -30,6 +30,9 @@ class Customer(Base):
     demand_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     source: Mapped[str] = mapped_column(String(24), default="MANUEL", nullable=False)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    sell_request_status: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    sell_request_rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    sell_request_property_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False
     )

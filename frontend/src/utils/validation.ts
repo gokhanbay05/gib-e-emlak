@@ -41,7 +41,7 @@ const commonRegisterFields = {
     .boolean()
     .refine(
       (v) => v === true,
-      'BR-1.6: KVKK Aydınlatma Metni ve Açık Rıza onaylanmalıdır.',
+      'KVKK Aydınlatma Metni ve Açık Rıza onaylanmalıdır.',
     ),
 };
 
@@ -227,7 +227,7 @@ export const customerSchema = z
           if (!v || !v.trim()) return true;
           return isValidTcIdentityNo(v);
         },
-        'Geçerli bir 11 haneli T.C. Kimlik Numarası giriniz (0 ile başlayamaz ve çift rakamla bitmelidir).',
+        'Geçerli bir 11 haneli T.C. Kimlik Numarası giriniz.',
       ),
     customer_type: z
       .string()
@@ -238,7 +238,7 @@ export const customerSchema = z
       ),
     customer_types: z
       .array(z.enum(['ALICI', 'SATICI', 'KIRALAYAN', 'KIRACI']))
-      .min(1, 'BR-2.2: En az bir müşteri tipi seçilmelidir.')
+      .min(1, 'En az bir müşteri tipi seçilmelidir.')
       .optional(),
     notes: z
       .string()
@@ -256,7 +256,7 @@ export const customerSchema = z
         code: z.ZodIssueCode.custom,
         path: ['tc_identity_no'],
         message:
-          'BR-2.5: Satıcı ve Kiralık Mülk Sahibi için 11 haneli T.C. Kimlik Numarası zorunludur.',
+          'Satıcı ve Kiralık Mülk Sahibi için 11 haneli T.C. Kimlik Numarası zorunludur.',
       });
     }
   });
@@ -301,7 +301,7 @@ export const quickCustomerSchema = z.object({
     .string()
     .refine(
       isValidTcIdentityNo,
-      'Geçerli bir 11 haneli T.C. Kimlik Numarası giriniz (0 ile başlayamaz ve çift rakamla bitmelidir).',
+      'Geçerli bir 11 haneli T.C. Kimlik Numarası giriniz.',
     ),
   customer_type: z.enum(['ALICI', 'SATICI', 'KIRALAYAN', 'KIRACI'], {
     message: 'Lütfen müşteri tipini seçiniz.',
@@ -315,7 +315,7 @@ export const propertySchema = z
       .number()
       .int()
       .positive(
-        'BR-03: Sahipsiz gayrimenkul kaydedilemez. Lütfen geçerli bir mülk sahibi seçiniz.',
+        'Sahipsiz gayrimenkul kaydedilemez. Lütfen geçerli bir mülk sahibi seçiniz.',
       ),
     owner_tc_identity_no: z.string().optional().default(''),
     title: z
@@ -375,7 +375,7 @@ export const propertySchema = z
         code: z.ZodIssueCode.custom,
         path: ['owner_tc_identity_no'],
         message:
-          'BR-3.2: Mülk sahibinin geçerli 11 haneli T.C. Kimlik Numarası doğrulanmadan ilan yayına alınamaz (Taslak olarak kaydedebilirsiniz).',
+          'Mülk sahibinin geçerli 11 haneli T.C. Kimlik Numarası doğrulanmadan ilan yayına alınamaz (Taslak olarak kaydedebilirsiniz).',
       });
     }
     if (!isDraft && data.title.trim().length < 10) {
@@ -397,7 +397,7 @@ export const propertySchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['images'],
-        message: 'BR-3.3: İlanı yayına almak için en az 1 fotoğraf yüklenmelidir.',
+        message: 'İlanı yayına almak için en az 1 fotoğraf yüklenmelidir.',
       });
     }
     if (imgCount > 20) {
@@ -411,14 +411,14 @@ export const propertySchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['status'],
-        message: "BR-3.4: Satılık ilan 'Kiralandı' durumuna alınamaz.",
+        message: "Satılık ilan 'Kiralandı' durumuna alınamaz.",
       });
     }
     if (data.listing_type === 'KIRALIK' && data.status === 'SATILDI') {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['status'],
-        message: "BR-3.4: Kiralık ilan 'Satıldı' durumuna alınamaz.",
+        message: "Kiralık ilan 'Satıldı' durumuna alınamaz.",
       });
     }
     if (data.net_sqm > data.gross_sqm) {
