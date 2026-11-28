@@ -43,7 +43,8 @@ def send_email_message(
         with smtplib.SMTP(settings.smtp_host.strip(), settings.smtp_port, timeout=12) as server:
             if settings.smtp_use_tls:
                 server.starttls()
-            server.login(settings.smtp_user.strip(), settings.smtp_password.strip())
+            clean_password = settings.smtp_password.replace(" ", "").strip()
+            server.login(settings.smtp_user.strip(), clean_password)
             server.send_message(msg)
         return True, "SENT"
     except Exception as exc:  # noqa: BLE001
