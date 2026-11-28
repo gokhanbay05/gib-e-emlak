@@ -147,20 +147,45 @@ export function AppointmentModal({
   const selectedWeekday = useMemo(() => getIstanbulWeekdayShort(date), [date]);
   const isWorkingDay = workingHours.working_days.includes(selectedWeekday);
 
-  // Seçilen tarihte dolu olan saatleri (+03:00 Türkiye saatiyle) hesapla
+  // Seçilen tarihte dolu olan saatleri (+03:00 Türkiye saatiyle) hesapla (FR-5.2, BR-5.2)
   const occupiedHours = useMemo(() => {
     const taken = new Set<string>();
+    const markRange = (startIso: string, endIso: string) => {
+      const startDateKey = toIstanbulDateKey(startIso);
+      const endDateKey = endIso ? toIstanbulDateKey(endIso) : startDateKey;
+      if (startDateKey > date || endDateKey < date) return;
+
+      const startTime = toIstanbulTimeHHMM(startIso);
+      const startH = startDateKey < date ? 0 : Number(startTime.slice(0, 2));
+      if (Number.isNaN(startH)) return;
+
+      let effectiveEndH = startH + 1;
+      if (endDateKey > date) {
+        effectiveEndH = 24;
+      } else if (endIso) {
+        const endTime = toIstanbulTimeHHMM(endIso);
+        const endHRaw = Number(endTime.slice(0, 2));
+        const endMin = Number(endTime.slice(3, 5));
+        if (!Number.isNaN(endHRaw)) {
+          effectiveEndH = Math.max(
+            startH + 1,
+            endMin > 0 ? endHRaw + 1 : endHRaw,
+          );
+        }
+      }
+
+      for (let h = startH; h < effectiveEndH; h += 1) {
+        taken.add(`${String(h).padStart(2, '0')}:00`);
+      }
+    };
+
     for (const appt of existingAppts) {
-      if (appt.status === 'AKTIF' && toIstanbulDateKey(appt.start_time) === date) {
-        const hh = toIstanbulTimeHHMM(appt.start_time).slice(0, 2);
-        taken.add(`${hh}:00`);
+      if (appt.status === 'AKTIF') {
+        markRange(appt.start_time, appt.end_time);
       }
     }
     for (const blk of blockedSlots) {
-      if (toIstanbulDateKey(blk.start_time) === date) {
-        const hh = toIstanbulTimeHHMM(blk.start_time).slice(0, 2);
-        taken.add(`${hh}:00`);
-      }
+      markRange(blk.start_time, blk.end_time);
     }
     return taken;
   }, [existingAppts, blockedSlots, date]);

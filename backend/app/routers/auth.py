@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 import math
 import random
 import re
+import secrets
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -43,6 +44,8 @@ router = APIRouter(tags=["Kayıt, Giriş & TTBS Yetki Belgesi"])
 
 MAX_FAILED_ATTEMPTS = 5
 LOCKOUT_MINUTES = 15
+MAX_CODE_ATTEMPTS = 5
+_CODE_ATTEMPTS: dict[tuple[str, int, str], int] = {}
 
 
 def _ensure_utc(dt: datetime | None) -> datetime | None:
@@ -54,7 +57,7 @@ def _ensure_utc(dt: datetime | None) -> datetime | None:
 
 
 def _generate_six_digit_code() -> str:
-    return f"{random.randint(100000, 999999)}"
+    return f"{secrets.randbelow(900000) + 100000}"
 
 
 def serialize_user_session(user: User, db: Session) -> dict:
@@ -362,8 +365,32 @@ def verify_email_code(
             "user": serialize_user_session(user, db),
         }
 
+    active_code = user.email_verification_code
     expires_at = _ensure_utc(user.email_verification_expires_at)
-    if not cleaned_code or user.email_verification_code != cleaned_code:
+    if not active_code:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "message": "Geçerli bir doğrulama kodu bulunamadı. Lütfen yeni kod isteyiniz.",
+                "field_errors": {"code": "Yeni doğrulama kodu isteyiniz."},
+            },
+        )
+    attempt_key = ("verify_email", int(user.id), active_code)
+    if not cleaned_code or active_code != cleaned_code:
+        attempts = _CODE_ATTEMPTS.get(attempt_key, 0) + 1
+        if attempts >= MAX_CODE_ATTEMPTS:
+            _CODE_ATTEMPTS.pop(attempt_key, None)
+            user.email_verification_code = None
+            user.email_verification_expires_at = None
+            db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail={
+                    "message": "Çok fazla hatalı kod denemesi yapıldı. Mevcut doğrulama kodu geçersiz kılındı; lütfen yeni kod isteyiniz.",
+                    "field_errors": {"code": "Kod geçersiz kılındı, yeni kod isteyiniz."},
+                },
+            )
+        _CODE_ATTEMPTS[attempt_key] = attempts
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={
@@ -372,6 +399,7 @@ def verify_email_code(
             },
         )
     if expires_at is None or expires_at < utc_now():
+        _CODE_ATTEMPTS.pop(attempt_key, None)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={
@@ -380,6 +408,7 @@ def verify_email_code(
             },
         )
 
+    _CODE_ATTEMPTS.pop(attempt_key, None)
     user.is_email_verified = True
     user.email_verification_code = None
     user.email_verification_expires_at = None
@@ -465,6 +494,9 @@ def login_user(payload: LoginRequest, db: Session = Depends(get_db)) -> dict:
                 },
             },
         )
+    if locked_until is not None and locked_until <= now_utc:
+        user.failed_login_attempts = 0
+        user.locked_until = None
 
     if not verify_password(payload.password, user.password_hash):
         attempts = (user.failed_login_attempts or 0) + 1
@@ -607,11 +639,31 @@ def reset_password(
     user = db.scalar(select(User).where(func.lower(User.email) == normalized_email))
     expires_at = _ensure_utc(user.password_reset_expires_at) if user else None
 
-    if (
-        user is None
-        or not user.password_reset_code
-        or user.password_reset_code != cleaned_code
-    ):
+    if user is None or not user.password_reset_code:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "message": "Şifre sıfırlama kodu hatalı veya geçersiz.",
+                "field_errors": {"code": "Sıfırlama kodu eşleşmedi."},
+            },
+        )
+
+    attempt_key = ("reset_password", int(user.id), user.password_reset_code)
+    if user.password_reset_code != cleaned_code:
+        attempts = _CODE_ATTEMPTS.get(attempt_key, 0) + 1
+        if attempts >= MAX_CODE_ATTEMPTS:
+            _CODE_ATTEMPTS.pop(attempt_key, None)
+            user.password_reset_code = None
+            user.password_reset_expires_at = None
+            db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail={
+                    "message": "Çok fazla hatalı kod denemesi yapıldı. Mevcut şifre sıfırlama kodu geçersiz kılındı; lütfen yeni kod isteyiniz.",
+                    "field_errors": {"code": "Kod geçersiz kılındı, yeni kod isteyiniz."},
+                },
+            )
+        _CODE_ATTEMPTS[attempt_key] = attempts
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={
@@ -621,6 +673,7 @@ def reset_password(
         )
 
     if expires_at is None or expires_at < utc_now():
+        _CODE_ATTEMPTS.pop(attempt_key, None)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={
@@ -629,6 +682,7 @@ def reset_password(
             },
         )
 
+    _CODE_ATTEMPTS.pop(attempt_key, None)
     user.password_hash = hash_password(payload.new_password)
     user.password_reset_code = None
     user.password_reset_expires_at = None

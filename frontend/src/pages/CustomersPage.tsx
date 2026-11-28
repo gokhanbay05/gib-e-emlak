@@ -206,6 +206,7 @@ export function CustomersPage({
     useState<CustomerRecord | null>(null);
   const [matchLoading, setMatchLoading] = useState(false);
   const [matchItems, setMatchItems] = useState<CustomerMatchItem[]>([]);
+  const [matchHasDemand, setMatchHasDemand] = useState(true);
   const [matchError, setMatchError] = useState<string | null>(null);
 
   // Müşteri Detay Modalı (FR-2.8 / UC-5.5)
@@ -247,13 +248,28 @@ export function CustomersPage({
   }, [agencyId, typeFilter, sortKey]);
 
   const filteredList = useMemo(() => {
-    const q = normalizeTurkish(`${globalSearchQuery} ${localSearch}`.trim());
+    const rawQuery = `${globalSearchQuery} ${localSearch}`.trim();
+    const q = normalizeTurkish(rawQuery);
     if (!q) return customers;
+    const queryDigits = rawQuery.replace(/\D/g, '');
+    const isPhoneLikeQuery =
+      queryDigits.length > 0 && !/[a-zçğıöşü]/i.test(rawQuery);
     return customers.filter((c) => {
       const hay = normalizeTurkish(
-        `${c.full_name} ${c.mobile_phone} ${c.email} ${c.tc_identity_no} ${c.notes}`,
+        `${c.full_name} ${c.mobile_phone} ${c.home_phone || ''} ${c.email} ${c.tc_identity_no} ${c.notes}`,
       );
-      return hay.includes(q);
+      if (hay.includes(q)) return true;
+      if (isPhoneLikeQuery) {
+        const mobileDigits = (c.mobile_phone || '').replace(/\D/g, '');
+        const homeDigits = (c.home_phone || '').replace(/\D/g, '');
+        if (
+          mobileDigits.includes(queryDigits) ||
+          homeDigits.includes(queryDigits)
+        ) {
+          return true;
+        }
+      }
+      return false;
     });
   }, [customers, globalSearchQuery, localSearch]);
 
@@ -326,10 +342,12 @@ export function CustomersPage({
   const openAiMatches = async (c: CustomerRecord) => {
     setMatchModalCustomer(c);
     setMatchItems([]);
+    setMatchHasDemand(true);
     setMatchError(null);
     setMatchLoading(true);
     try {
       const res = await fetchCustomerMatches(c.id);
+      setMatchHasDemand(res.has_demand);
       setMatchItems(res.matches);
     } catch (err) {
       setMatchError(
@@ -528,13 +546,92 @@ export function CustomersPage({
             options={[
               { value: 'created_at:desc', label: 'Sırala: En Yeni' },
               { value: 'name:asc', label: 'Ad Soyad (A-Z)' },
-              { value: 'type:asc', label: 'Müşteri Tipi' },
+              { value: 'customer_type:asc', label: 'Müşteri Tipi' },
               { value: 'property_count:desc', label: 'Mülk Sayısı' },
             ]}
           />
         </div>
       </Card>
 
+      {filteredList.length === 0 ? (
+        <Card padding="lg">
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              textAlign: 'center',
+              gap: '10px',
+              padding: '24px 12px',
+            }}
+          >
+            <div
+              style={{
+                width: '44px',
+                height: '44px',
+                borderRadius: '12px',
+                backgroundColor: 'var(--color-bg-surface-alt)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                color: 'var(--color-text-muted)',
+              }}
+            >
+              <Search size={20} />
+            </div>
+            <div style={{ fontWeight: 800, fontSize: '15.5px' }}>
+              Müşteri kaydı bulunamadı
+            </div>
+            <div
+              style={{
+                fontSize: '13px',
+                color: 'var(--color-text-muted)',
+                maxWidth: '420px',
+              }}
+            >
+              {localSearch.trim() ||
+              globalSearchQuery.trim() ||
+              typeFilter !== 'ALL'
+                ? 'Seçili kategori veya arama kriterleriyle eşleşen müşteri bulunamadı. Filtreleri temizleyebilir veya yeni müşteri ekleyebilirsiniz.'
+                : 'Henüz kayıtlı bir müşteri bulunmuyor. İlk müşterinizi ekleyerek CRM ve AI eşleştirme sürecini başlatabilirsiniz.'}
+            </div>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '8px',
+                flexWrap: 'wrap',
+                marginTop: '4px',
+              }}
+            >
+              {(localSearch.trim() || typeFilter !== 'ALL') && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  pill
+                  onClick={() => {
+                    setLocalSearch('');
+                    setTypeFilter('ALL');
+                  }}
+                >
+                  Filtreleri Temizle
+                </Button>
+              )}
+              <Button
+                variant="primary"
+                size="sm"
+                pill
+                leftIcon={<Plus size={14} />}
+                onClick={openNewCustomer}
+              >
+                Yeni Müşteri Ekle
+              </Button>
+            </div>
+          </div>
+        </Card>
+      ) : (
       <div
         style={{
           display: 'grid',
@@ -763,6 +860,7 @@ export function CustomersPage({
           );
         })}
       </div>
+      )}
 
       {totalPages > 1 && (
         <div
@@ -1181,6 +1279,47 @@ export function CustomersPage({
             </div>
           )}
 
+          {!matchLoading && !matchError && !matchHasDemand && matchModalCustomer && (
+            <div
+              style={{
+                padding: '14px',
+                borderRadius: '12px',
+                backgroundColor: 'var(--color-warning-bg)',
+                border: '1px solid var(--color-warning-border)',
+                color: 'var(--color-warning-text)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px',
+                flexWrap: 'wrap',
+              }}
+            >
+              <div style={{ flex: '1 1 220px', minWidth: 0 }}>
+                <div style={{ fontWeight: 800, fontSize: '13.5px' }}>
+                  Arama Talebi Bilgileri Eksik (UC-2.3)
+                </div>
+                <div style={{ fontSize: '12.5px', marginTop: '3px', lineHeight: 1.45 }}>
+                  Bu müşteri için bütçe, konum, mülk türü veya oda sayısı gibi
+                  talep kriterleri tanımlanmamış. Daha isabetli yapay zekâ
+                  eşleştirmesi için talep bilgilerini tamamlayınız.
+                </div>
+              </div>
+              <Button
+                variant="primary"
+                size="sm"
+                pill
+                leftIcon={<Edit3 size={14} />}
+                onClick={() => {
+                  const target = matchModalCustomer;
+                  setMatchModalCustomer(null);
+                  openEditCustomer(target);
+                }}
+              >
+                Talep Bilgilerini Tamamla
+              </Button>
+            </div>
+          )}
+
           {!matchLoading && !matchError && matchItems.length === 0 && (
             <div
               style={{
@@ -1499,6 +1638,117 @@ export function CustomersPage({
                   </div>
                 )}
               </div>
+
+              {/* Kayıtlı Arama Talebi Bilgileri (UC-2.2) */}
+              {(() => {
+                const d = detailCustomer.demand;
+                if (!d) return null;
+                const hasAnyDemand = Boolean(
+                  d.property_type ||
+                    d.room_count ||
+                    d.min_budget ||
+                    d.max_budget ||
+                    d.city ||
+                    d.district ||
+                    d.extra_notes,
+                );
+                if (!hasAnyDemand) return null;
+                const locationText = [d.district, d.city]
+                  .filter(Boolean)
+                  .join(' / ');
+                const budgetText =
+                  d.min_budget && d.max_budget
+                    ? `${formatPriceTL(d.min_budget)} – ${formatPriceTL(d.max_budget)}`
+                    : d.min_budget
+                      ? `En az ${formatPriceTL(d.min_budget)}`
+                      : d.max_budget
+                        ? `En fazla ${formatPriceTL(d.max_budget)}`
+                        : '';
+                return (
+                  <div
+                    style={{
+                      padding: '14px',
+                      borderRadius: '12px',
+                      backgroundColor: 'var(--color-bg-surface-alt)',
+                      border: '1px solid var(--color-border-subtle)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '10px',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        fontWeight: 700,
+                        fontSize: '14px',
+                        color: 'var(--color-ai-accent, #7c3aed)',
+                      }}
+                    >
+                      <Sparkles size={15} />
+                      <span>Kayıtlı Arama Talebi</span>
+                    </div>
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns:
+                          'repeat(auto-fit, minmax(min(100%, 170px), 1fr))',
+                        gap: '8px',
+                        fontSize: '12.5px',
+                        color: 'var(--color-text-body)',
+                      }}
+                    >
+                      {d.property_type && (
+                        <div>
+                          <span style={{ color: 'var(--color-text-muted)' }}>
+                            Mülk Türü:{' '}
+                          </span>
+                          <strong>
+                            {formatPropertyTypeLabel(d.property_type)}
+                          </strong>
+                        </div>
+                      )}
+                      {d.room_count && (
+                        <div>
+                          <span style={{ color: 'var(--color-text-muted)' }}>
+                            Oda Sayısı:{' '}
+                          </span>
+                          <strong>{d.room_count}</strong>
+                        </div>
+                      )}
+                      {budgetText && (
+                        <div>
+                          <span style={{ color: 'var(--color-text-muted)' }}>
+                            Bütçe Aralığı:{' '}
+                          </span>
+                          <strong>{budgetText}</strong>
+                        </div>
+                      )}
+                      {locationText && (
+                        <div>
+                          <span style={{ color: 'var(--color-text-muted)' }}>
+                            Tercih Konum:{' '}
+                          </span>
+                          <strong>{locationText}</strong>
+                        </div>
+                      )}
+                    </div>
+                    {d.extra_notes && (
+                      <div
+                        style={{
+                          fontSize: '12.5px',
+                          color: 'var(--color-text-muted)',
+                          borderTop: '1px solid var(--color-border-subtle)',
+                          paddingTop: '8px',
+                        }}
+                      >
+                        <strong>Talep Notları:</strong> {d.extra_notes}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Sahip Olduğu İlanlar (owned_properties) */}
               <div>

@@ -1,4 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import maplibregl from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
 import {
   CheckSquare,
   Edit3,
@@ -10,6 +12,7 @@ import {
   ShieldCheck,
   Square,
 } from 'lucide-react';
+import { fetchAgencyById } from '../api/agencies';
 import { ApiError } from '../api/client';
 import { createCustomer, fetchCustomers } from '../api/customers';
 import {
@@ -22,6 +25,7 @@ import {
   buildPropertyPrintSheetUrl,
   createProperty,
   fetchProperties,
+  openAuthenticatedPrintSheet,
   updatePropertyById,
   updatePropertyStatus,
   uploadPropertyImageFile,
@@ -99,6 +103,163 @@ function maskTcIdentity(tc?: string | null, masked?: string | null): string {
     return `${cleaned.slice(0, 3)}*****${cleaned.slice(-3)}`;
   }
   return cleaned ? '***' : '-';
+}
+
+const CITY_DEFAULT_COORDS: Record<string, { lat: number; lng: number }> = {
+  Ankara: { lat: 39.9208, lng: 32.8541 },
+  İstanbul: { lat: 41.0082, lng: 28.9784 },
+  İzmir: { lat: 38.4237, lng: 27.1428 },
+  Antalya: { lat: 36.8841, lng: 30.7056 },
+  Bursa: { lat: 40.1885, lng: 29.061 },
+};
+
+const LOCATION_MAP_STYLE: maplibregl.StyleSpecification = {
+  version: 8,
+  sources: {
+    'osm-tiles': {
+      type: 'raster',
+      tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+      tileSize: 256,
+      attribution: '© OpenStreetMap contributors',
+    },
+  },
+  layers: [
+    {
+      id: 'osm-tiles-layer',
+      type: 'raster',
+      source: 'osm-tiles',
+      minzoom: 0,
+      maxzoom: 19,
+    },
+  ],
+};
+
+function LocationPinMap({
+  latitude,
+  longitude,
+  city,
+  onPick,
+}: {
+  latitude: string;
+  longitude: string;
+  city: string;
+  onPick: (lat: number, lng: number) => void;
+}) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<maplibregl.Map | null>(null);
+  const markerRef = useRef<maplibregl.Marker | null>(null);
+  const onPickRef = useRef(onPick);
+  onPickRef.current = onPick;
+
+  const parsedLat = latitude.trim() ? Number(latitude) : Number.NaN;
+  const parsedLng = longitude.trim() ? Number(longitude) : Number.NaN;
+  const hasValidCoords =
+    !Number.isNaN(parsedLat) &&
+    !Number.isNaN(parsedLng) &&
+    parsedLat >= -90 &&
+    parsedLat <= 90 &&
+    parsedLng >= -180 &&
+    parsedLng <= 180;
+
+  useEffect(() => {
+    if (!containerRef.current) return;
+    const fallback = CITY_DEFAULT_COORDS[city] ?? CITY_DEFAULT_COORDS.Ankara;
+    const initialCenter: [number, number] = hasValidCoords
+      ? [parsedLng, parsedLat]
+      : [fallback.lng, fallback.lat];
+
+    const map = new maplibregl.Map({
+      container: containerRef.current,
+      style: LOCATION_MAP_STYLE,
+      center: initialCenter,
+      zoom: hasValidCoords ? 14 : 11,
+      attributionControl: false,
+    });
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+    mapRef.current = map;
+
+    if (hasValidCoords) {
+      markerRef.current = new maplibregl.Marker({ color: '#991b1b' })
+        .setLngLat([parsedLng, parsedLat])
+        .addTo(map);
+    }
+
+    map.on('click', (ev) => {
+      const { lat, lng } = ev.lngLat;
+      if (!markerRef.current) {
+        markerRef.current = new maplibregl.Marker({ color: '#991b1b' })
+          .setLngLat([lng, lat])
+          .addTo(map);
+      } else {
+        markerRef.current.setLngLat([lng, lat]);
+      }
+      onPickRef.current(lat, lng);
+    });
+
+    const resizeTimer = window.setTimeout(() => {
+      map.resize();
+    }, 150);
+
+    return () => {
+      window.clearTimeout(resizeTimer);
+      markerRef.current?.remove();
+      markerRef.current = null;
+      map.remove();
+      mapRef.current = null;
+    };
+    // Mount once per modal open; coordinate & city updates are synced below
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (hasValidCoords) {
+      if (!markerRef.current) {
+        markerRef.current = new maplibregl.Marker({ color: '#991b1b' })
+          .setLngLat([parsedLng, parsedLat])
+          .addTo(map);
+      } else {
+        markerRef.current.setLngLat([parsedLng, parsedLat]);
+      }
+      map.easeTo({
+        center: [parsedLng, parsedLat],
+        zoom: Math.max(map.getZoom(), 14),
+        duration: 280,
+      });
+    } else if (markerRef.current) {
+      markerRef.current.remove();
+      markerRef.current = null;
+    }
+  }, [hasValidCoords, parsedLat, parsedLng]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || hasValidCoords) return;
+    const target = CITY_DEFAULT_COORDS[city];
+    if (target) {
+      map.easeTo({ center: [target.lng, target.lat], zoom: 11, duration: 280 });
+    }
+  }, [city, hasValidCoords]);
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+      <div
+        ref={containerRef}
+        style={{
+          width: '100%',
+          height: '220px',
+          borderRadius: '12px',
+          overflow: 'hidden',
+          border: '1px solid var(--color-border-default)',
+        }}
+      />
+      <div style={{ fontSize: '11.5px', color: 'var(--color-text-muted)' }}>
+        Harita üzerine tıklayarak mülkün konumunu pinleyebilir veya yukarıdaki
+        enlem/boylam alanlarını elle güncelleyebilirsiniz.
+      </div>
+    </div>
+  );
 }
 
 /**
@@ -183,7 +344,9 @@ export function PropertiesPage({
   const [latitude, setLatitude] = useState('');
   const [longitude, setLongitude] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [liveAgency, setLiveAgency] = useState(session.agency ?? null);
 
   // FR-3.3: İlan formundan çıkmadan Hızlı Müşteri Ekleme alt modalı
   const [quickCustOpen, setQuickCustOpen] = useState(false);
@@ -230,8 +393,27 @@ export function PropertiesPage({
   }, [agencyId]);
 
   useEffect(() => {
+    setLiveAgency(session.agency ?? null);
+    if (!session.agency?.id) return;
+    let cancelled = false;
+    void fetchAgencyById(session.agency.id)
+      .then((res) => {
+        if (!cancelled && res.agency) {
+          setLiveAgency(res.agency);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [session.agency?.id]);
+
+  useEffect(() => {
     const found = provinces.find((p) => p.name === city);
-    if (!found) return;
+    if (!found) {
+      setDistricts([]);
+      return;
+    }
     void fetchDistricts(found.id)
       .then((res) => setDistricts(res.districts))
       .catch(() => {});
@@ -239,7 +421,10 @@ export function PropertiesPage({
 
   useEffect(() => {
     const found = districts.find((d) => d.name === district);
-    if (!found) return;
+    if (!found) {
+      setNeighborhoods([]);
+      return;
+    }
     void fetchNeighborhoods(found.id)
       .then((res) => setNeighborhoods(res.neighborhoods))
       .catch(() => {});
@@ -339,6 +524,7 @@ export function PropertiesPage({
     setLatitude('');
     setLongitude('');
     setErrors({});
+    setUploadError(null);
     setModalOpen(true);
   };
 
@@ -383,6 +569,7 @@ export function PropertiesPage({
     setLatitude(p.latitude ? String(p.latitude) : '');
     setLongitude(p.longitude ? String(p.longitude) : '');
     setErrors({});
+    setUploadError(null);
     setModalOpen(true);
   };
 
@@ -583,9 +770,36 @@ export function PropertiesPage({
     void executeQuickStatusChange(property.id, nextStatus);
   };
 
+  const effectiveAgency = liveAgency ?? session.agency;
   const isAgencyPendingApproval =
-    session.agency?.ttbs_status === 'PENDING_APPROVAL' ||
-    session.agency?.is_ttbs_verified === false;
+    effectiveAgency?.ttbs_status === 'PENDING_APPROVAL' ||
+    effectiveAgency?.is_ttbs_verified === false;
+
+  const handleOpenPrintSheet = async (url: string) => {
+    try {
+      await openAuthenticatedPrintSheet(url);
+    } catch (err) {
+      onNotify(
+        err instanceof Error
+          ? err.message
+          : 'Bilgi fişi açılamadı. Lütfen tekrar deneyin.',
+      );
+    }
+  };
+
+  const hasActiveFilters =
+    statusFilter !== 'ALL' ||
+    listingTypeFilter !== 'ALL' ||
+    propertyTypeFilter !== 'ALL' ||
+    localSearch.trim().length > 0 ||
+    globalSearchQuery.trim().length > 0;
+
+  const resetPortfolioFilters = () => {
+    setStatusFilter('ALL');
+    setListingTypeFilter('ALL');
+    setPropertyTypeFilter('ALL');
+    setLocalSearch('');
+  };
 
   return (
     <PageContainer
@@ -599,9 +813,8 @@ export function PropertiesPage({
               pill
               leftIcon={<Printer size={15} />}
               onClick={() =>
-                window.open(
+                void handleOpenPrintSheet(
                   buildBulkPropertyPrintSheetUrl(selectedBrochureIds, true),
-                  '_blank',
                 )
               }
             >
@@ -736,7 +949,60 @@ export function PropertiesPage({
 
       {/* İlan Kartları Listesi */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-        {filteredList.map((p) => {
+        {filteredList.length === 0 ? (
+          <Card padding="lg">
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                textAlign: 'center',
+                gap: '10px',
+                padding: '24px 12px',
+              }}
+            >
+              <div style={{ fontSize: '16px', fontWeight: 700 }}>
+                {counts.ALL === 0 && !hasActiveFilters
+                  ? 'Henüz portföyünüzde kayıtlı ilan bulunmuyor'
+                  : 'Arama veya filtre kriterlerinize uygun ilan bulunamadı'}
+              </div>
+              <div
+                style={{
+                  fontSize: '13px',
+                  color: 'var(--color-text-muted)',
+                  maxWidth: '460px',
+                }}
+              >
+                {counts.ALL === 0 && !hasActiveFilters
+                  ? 'İlk gayrimenkul ilanınızı ekleyerek portföy yönetimine başlayabilirsiniz.'
+                  : 'Filtreleri sıfırlayarak tüm portföy ilanlarınızı yeniden görüntüleyebilirsiniz.'}
+              </div>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '4px' }}>
+                {hasActiveFilters && (
+                  <Button
+                    variant="outline-primary"
+                    pill
+                    onClick={resetPortfolioFilters}
+                  >
+                    Filtreleri Temizle
+                  </Button>
+                )}
+                {counts.ALL === 0 && !hasActiveFilters && (
+                  <Button
+                    variant="primary"
+                    pill
+                    disabled={isAgencyPendingApproval}
+                    leftIcon={<Plus size={15} />}
+                    onClick={openCreateModal}
+                  >
+                    Yeni İlan Ekle
+                  </Button>
+                )}
+              </div>
+            </div>
+          </Card>
+        ) : (
+          filteredList.map((p) => {
           const thumb = getPropertyGallery(p)[0];
           const adv = getPropertyAdvisor(p);
           return (
@@ -891,9 +1157,8 @@ export function PropertiesPage({
                     size="icon-sm"
                     pill
                     onClick={() =>
-                      window.open(
+                      void handleOpenPrintSheet(
                         buildPropertyPrintSheetUrl(p.id, null, true),
-                        '_blank',
                       )
                     }
                     title="A4 Bilgi Fişi Yazdır"
@@ -914,7 +1179,8 @@ export function PropertiesPage({
               </div>
             </Card>
           );
-        })}
+        })
+        )}
       </div>
 
       {/* Ortalanmış Tam Kapsamlı İlan Ekleme / Düzenleme Modalı */}
@@ -1279,20 +1545,30 @@ export function PropertiesPage({
             <Select
               label="İl"
               value={city}
-              onChange={setCity}
+              onChange={(val) => {
+                setCity(val);
+                setDistrict('');
+                setNeighborhood('');
+                setNeighborhoods([]);
+              }}
               options={provinces.map((p) => ({
                 value: p.name,
                 label: p.name,
               }))}
+              error={errors.city}
             />
             <Select
               label="İlçe"
               value={district}
-              onChange={setDistrict}
+              onChange={(val) => {
+                setDistrict(val);
+                setNeighborhood('');
+              }}
               options={districts.map((d) => ({
                 value: d.name,
                 label: d.name,
               }))}
+              error={errors.district}
             />
             <Select
               label="Mahalle"
@@ -1302,6 +1578,7 @@ export function PropertiesPage({
                 value: n.name,
                 label: n.name,
               }))}
+              error={errors.neighborhood}
             />
           </div>
 
@@ -1418,6 +1695,18 @@ export function PropertiesPage({
             </Button>
           </div>
 
+          {modalOpen && (
+            <LocationPinMap
+              latitude={latitude}
+              longitude={longitude}
+              city={city}
+              onPick={(lat, lng) => {
+                setLatitude(lat.toFixed(6));
+                setLongitude(lng.toFixed(6));
+              }}
+            />
+          )}
+
           <Input
             label="İlan Açıklaması (50–2000 karakter — GİB AI tarafından analiz edilir)"
             multiline
@@ -1482,29 +1771,37 @@ export function PropertiesPage({
                 <span>Galeriden Fotoğraf Seç</span>
                 <input
                   type="file"
-                  accept="image/*"
+                  accept="image/jpeg,image/png"
                   multiple
                   style={{ display: 'none' }}
                   onChange={async (e) => {
                     const files = Array.from(e.target.files ?? []);
                     if (files.length === 0) return;
+                    setUploadError(null);
                     const existingCount = [
                       imageUrl.trim(),
                       ...extraImagesText.split('\n').map((s) => s.trim()),
                     ].filter(Boolean).length;
                     const remainingSlots = Math.max(0, 20 - existingCount);
                     if (remainingSlots === 0) {
-                      onNotify('Bir ilana en fazla 20 fotoğraf yüklenebilir.');
+                      const limitMsg = 'Bir ilana en fazla 20 fotoğraf yüklenebilir.';
+                      setUploadError(limitMsg);
+                      onNotify(limitMsg);
                       e.target.value = '';
                       return;
                     }
                     const uploadedUrls: string[] = [];
+                    const failedMessages: string[] = [];
                     for (const file of files.slice(0, remainingSlots)) {
                       try {
                         const res = await uploadPropertyImageFile(file);
                         uploadedUrls.push(res.url);
-                      } catch {
-                        // skip failed file
+                      } catch (err) {
+                        const reason =
+                          err instanceof Error
+                            ? err.message
+                            : 'Dosya yüklenemedi (yalnızca JPG/PNG ve maks. 5 MB desteklenir).';
+                        failedMessages.push(`${file.name}: ${reason}`);
                       }
                     }
                     if (uploadedUrls.length > 0) {
@@ -1523,11 +1820,28 @@ export function PropertiesPage({
                       }
                       onNotify(`${uploadedUrls.length} fotoğraf başarıyla yüklendi.`);
                     }
+                    if (failedMessages.length > 0) {
+                      const errText = `Fotoğraf yükleme hatası: ${failedMessages.join(' | ')}`;
+                      setUploadError(errText);
+                      onNotify(errText);
+                    }
                     e.target.value = '';
                   }}
                 />
               </label>
             </div>
+            {uploadError && (
+              <span
+                role="alert"
+                style={{
+                  fontSize: '12px',
+                  color: 'var(--color-danger-text)',
+                  fontWeight: 600,
+                }}
+              >
+                {uploadError}
+              </span>
+            )}
             {errors.images && (
               <span style={{ fontSize: '12px', color: 'var(--color-danger-text)', fontWeight: 600 }}>
                 {errors.images}

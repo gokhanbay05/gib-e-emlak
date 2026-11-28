@@ -55,11 +55,23 @@ export interface ReportsPageProps {
   session: UserSession;
 }
 
+const istanbulDateFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Europe/Istanbul',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+function toIstanbulIsoDate(isoStr: string): string {
+  const parsed = new Date(isoStr);
+  if (Number.isNaN(parsed.getTime())) {
+    return isoStr.slice(0, 10);
+  }
+  return istanbulDateFormatter.format(parsed);
+}
+
 function toIsoDate(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+  return istanbulDateFormatter.format(d);
 }
 
 function escapeCsvCell(val: unknown): string {
@@ -189,7 +201,7 @@ export function ReportsPage({ session }: ReportsPageProps) {
 
   const inSelectedRange = (isoStr?: string) => {
     if (!isoStr || !startDate || !endDate) return true;
-    const d = isoStr.slice(0, 10);
+    const d = toIstanbulIsoDate(isoStr);
     return d >= startDate && d <= endDate;
   };
 
@@ -280,9 +292,9 @@ export function ReportsPage({ session }: ReportsPageProps) {
     [properties],
   );
 
-  // FR-6.2: Randevu Saat Dağılımı (09:00 – 19:00)
+  // FR-6.2 & NFR-6.4: Randevu Saat Dağılımı (08:00 – 21:00)
   const hourlyDistribution = useMemo(() => {
-    const hours = Array.from({ length: 11 }, (_, i) => 9 + i);
+    const hours = Array.from({ length: 14 }, (_, i) => 8 + i);
     const countsByHour = new Map<number, number>();
     for (const h of hours) countsByHour.set(h, 0);
     for (const a of appointments) {
@@ -330,7 +342,9 @@ export function ReportsPage({ session }: ReportsPageProps) {
       );
       const activeCount = assigned.filter((p) => p.status === 'AKTIF').length;
       const closedCount = assigned.filter(
-        (p) => p.status === 'SATILDI' || p.status === 'KIRALANDI',
+        (p) =>
+          (p.status === 'SATILDI' || p.status === 'KIRALANDI') &&
+          inSelectedRange(p.status_changed_at || p.created_at),
       ).length;
       const saleVolume = assigned
         .filter((p) => p.listing_type === 'SATILIK')
@@ -343,7 +357,7 @@ export function ReportsPage({ session }: ReportsPageProps) {
         saleVolume,
       };
     });
-  }, [advisors, properties]);
+  }, [advisors, properties, startDate, endDate]);
 
   // İlçe bazlı m² ortalamaları
   const districtBreakdown = useMemo(() => {
@@ -874,8 +888,8 @@ export function ReportsPage({ session }: ReportsPageProps) {
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(11, minmax(0, 1fr))',
-              gap: '6px',
+              gridTemplateColumns: `repeat(${hourlyDistribution.length}, minmax(0, 1fr))`,
+              gap: '4px',
               alignItems: 'end',
               height: '130px',
               paddingTop: '12px',

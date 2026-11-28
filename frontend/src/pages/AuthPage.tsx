@@ -139,7 +139,10 @@ export function AuthPage({
 
   useEffect(() => {
     const found = provinces.find((p) => p.name === city);
-    if (!found) return;
+    if (!found) {
+      setDistricts([]);
+      return;
+    }
     void fetchDistricts(found.id)
       .then((res) => setDistricts(res.districts))
       .catch(() => {});
@@ -147,7 +150,10 @@ export function AuthPage({
 
   useEffect(() => {
     const found = districts.find((d) => d.name === district);
-    if (!found) return;
+    if (!found) {
+      setNeighborhoods([]);
+      return;
+    }
     void fetchNeighborhoods(found.id)
       .then((res) => setNeighborhoods(res.neighborhoods))
       .catch(() => {});
@@ -1174,7 +1180,15 @@ export function AuthPage({
                 <Select
                   label="İl"
                   value={city}
-                  onChange={setCity}
+                  placeholder="İl seçiniz..."
+                  error={fieldErrors.city}
+                  onChange={(nextCity) => {
+                    setCity(nextCity);
+                    setDistrict('');
+                    setNeighborhood('');
+                    setDistricts([]);
+                    setNeighborhoods([]);
+                  }}
                   options={provinces.map((p) => ({
                     value: p.name,
                     label: p.name,
@@ -1183,7 +1197,14 @@ export function AuthPage({
                 <Select
                   label="İlçe"
                   value={district}
-                  onChange={setDistrict}
+                  placeholder="İlçe seçiniz..."
+                  disabled={!city}
+                  error={fieldErrors.district}
+                  onChange={(nextDistrict) => {
+                    setDistrict(nextDistrict);
+                    setNeighborhood('');
+                    setNeighborhoods([]);
+                  }}
                   options={districts.map((d) => ({
                     value: d.name,
                     label: d.name,
@@ -1192,6 +1213,9 @@ export function AuthPage({
                 <Select
                   label="Mahalle"
                   value={neighborhood}
+                  placeholder="Mahalle seçiniz..."
+                  disabled={!district}
+                  error={fieldErrors.neighborhood}
                   onChange={setNeighborhood}
                   options={neighborhoods.map((n) => ({
                     value: n.name,

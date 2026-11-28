@@ -117,7 +117,7 @@ def submit_agency_review(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Değerlendirilecek randevu kaydı bulunamadı.",
         )
-    if current_user.role == "CUSTOMER" and int(current_user.customer_id or 0) != int(appt.customer_id):
+    if current_user.role == "CUSTOMER" and int(current_user.customer_id or 0) != int(appt.customer_id or 0):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Yalnızca kendi randevunuzu değerlendirebilirsiniz.",
@@ -133,7 +133,7 @@ def submit_agency_review(
             detail="Bu görüşme için zaten değerlendirme gönderdiniz.",
         )
 
-    cust = db.get(Customer, appt.customer_id)
+    cust = db.get(Customer, appt.customer_id) if appt.customer_id is not None else None
     reviewer_name = (
         f"{cust.first_name} {cust.last_name}".strip()
         if cust
@@ -172,7 +172,7 @@ def dismiss_pending_review(
     appointment_id = int(payload.get("appointment_id") or 0)
     appt = db.get(Appointment, appointment_id)
     if appt is not None:
-        if current_user.role == "CUSTOMER" and int(current_user.customer_id or 0) != int(appt.customer_id):
+        if current_user.role == "CUSTOMER" and int(current_user.customer_id or 0) != int(appt.customer_id or 0):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Bu işlemi yapma yetkiniz yok.",
@@ -296,7 +296,14 @@ def ensure_or_create_chat_thread(
             detail="Müşteri profili bulunamadı.",
         )
 
-    is_seller = cust.customer_type in {"SATICI", "KIRALAYAN"}
+    cust_types = {
+        t.strip().upper()
+        for t in (cust.customer_types or "").split(",")
+        if t.strip()
+    }
+    if cust.customer_type:
+        cust_types.add(cust.customer_type.strip().upper())
+    is_seller = bool(cust_types & {"SATICI", "KIRALAYAN"})
     existing_appt = db.scalar(
         select(Appointment).where(
             Appointment.customer_id == customer_id,

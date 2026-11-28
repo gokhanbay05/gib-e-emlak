@@ -596,6 +596,21 @@ def create_agency_advisor_account(
     if not pwd_ok:
         raise HTTPException(status_code=400, detail=pwd_err)
 
+    formatted_phone = agency.phone
+    if phone:
+        phone_ok, normalized_phone, phone_err = normalize_and_validate_phone(
+            phone, is_mobile=True
+        )
+        if not phone_ok:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={
+                    "message": phone_err,
+                    "field_errors": {"phone": phone_err},
+                },
+            )
+        formatted_phone = normalized_phone
+
     existing_user = db.scalar(select(User).where(User.email == email))
     if existing_user is not None:
         raise HTTPException(status_code=409, detail="Bu e-posta adresi zaten sistemde kayıtlı.")
@@ -603,7 +618,7 @@ def create_agency_advisor_account(
     new_user = User(
         full_name=full_name,
         email=email,
-        phone=phone or agency.phone,
+        phone=formatted_phone,
         password_hash=hash_password(password),
         role="AGENT",
         agency_id=agency_id,

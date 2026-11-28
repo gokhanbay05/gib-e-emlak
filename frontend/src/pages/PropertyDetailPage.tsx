@@ -30,6 +30,7 @@ import {
   buildPropertyPrintSheetUrl,
   fetchProperties,
   fetchPropertyById,
+  openAuthenticatedPrintSheet,
 } from '../api/properties';
 import { checkPropertyChatAccess } from '../api/appointments';
 import { ensureChatThread } from '../api/engagement';
@@ -206,12 +207,30 @@ export function PropertyDetailPage({
     )
     .slice(0, 3);
 
+  const isListingInactive = property.status !== 'AKTIF';
+
   const handleOpenAppointment = () => {
+    if (isListingInactive) {
+      onNotify('Bu ilan artık yayında değil.');
+      return;
+    }
     if (session.role === 'VISITOR') {
       onRequireAuth('Randevu oluşturmak için lütfen giriş yapınız.');
       return;
     }
     setAppointmentModalOpen(true);
+  };
+
+  const handleOpenPrintSheet = () => {
+    void openAuthenticatedPrintSheet(
+      buildPropertyPrintSheetUrl(property.id, null, true),
+    ).catch((err) => {
+      onNotify(
+        err instanceof Error
+          ? err.message
+          : 'Bilgi fişi açılamadı. Lütfen tekrar deneyin.',
+      );
+    });
   };
 
   const handleToggleFavorite = async () => {
@@ -427,6 +446,10 @@ export function PropertyDetailPage({
                     variant="outline"
                     size="sm"
                     pill
+                    disabled={isListingInactive}
+                    title={
+                      isListingInactive ? 'Bu ilan artık yayında değil' : undefined
+                    }
                     leftIcon={<Calendar size={14} />}
                     onClick={handleOpenAppointment}
                   >
@@ -593,12 +616,7 @@ export function PropertyDetailPage({
                     size="sm"
                     pill
                     leftIcon={<Printer size={14} />}
-                    onClick={() =>
-                      window.open(
-                        buildPropertyPrintSheetUrl(property.id, null, true),
-                        '_blank',
-                      )
-                    }
+                    onClick={handleOpenPrintSheet}
                   >
                     A4 Bilgi Fişi
                   </Button>
@@ -635,6 +653,12 @@ export function PropertyDetailPage({
                       size="sm"
                       pill
                       fullWidth
+                      disabled={isListingInactive}
+                      title={
+                        isListingInactive
+                          ? 'Bu ilan artık yayında değil'
+                          : undefined
+                      }
                       leftIcon={<Calendar size={14} />}
                       onClick={handleOpenAppointment}
                     >
@@ -642,6 +666,25 @@ export function PropertyDetailPage({
                     </Button>
                   )}
                 </div>
+
+                {isListingInactive && (
+                  <div
+                    role="alert"
+                    style={{
+                      marginTop: '12px',
+                      padding: '10px 14px',
+                      borderRadius: '10px',
+                      backgroundColor: 'var(--color-warning-bg)',
+                      border: '1px solid var(--color-warning-border)',
+                      color: 'var(--color-warning-text)',
+                      fontSize: '13px',
+                      fontWeight: 700,
+                    }}
+                  >
+                    Bu ilan artık yayında değil. Aktif olmayan ilanlar için yeni
+                    randevu oluşturulamaz.
+                  </div>
+                )}
               </div>
             </Card>
 
@@ -965,11 +1008,35 @@ export function PropertyDetailPage({
                         size="lg"
                         pill
                         fullWidth
+                        disabled={isListingInactive}
+                        title={
+                          isListingInactive
+                            ? 'Bu ilan artık yayında değil'
+                            : undefined
+                        }
                         leftIcon={<Calendar size={16} />}
                         onClick={handleOpenAppointment}
                       >
                         Yerinde Gösterim Randevusu Al
                       </Button>
+
+                      {isListingInactive && (
+                        <div
+                          role="alert"
+                          style={{
+                            padding: '8px 12px',
+                            borderRadius: '10px',
+                            backgroundColor: 'var(--color-warning-bg)',
+                            border: '1px solid var(--color-warning-border)',
+                            color: 'var(--color-warning-text)',
+                            fontSize: '12.5px',
+                            fontWeight: 700,
+                            textAlign: 'center',
+                          }}
+                        >
+                          Bu ilan artık yayında değil
+                        </div>
+                      )}
 
                       {hasChatAccess && (
                         <Button

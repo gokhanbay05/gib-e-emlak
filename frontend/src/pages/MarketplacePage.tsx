@@ -198,14 +198,30 @@ export function MarketplacePage({
       .catch(() => {});
   }, [district, districts]);
 
+  const priceRangeError =
+    minPrice && maxPrice && Number(minPrice) > Number(maxPrice)
+      ? 'En az fiyat, en çok fiyattan büyük olamaz.'
+      : null;
+  const sqmRangeError =
+    minSqm && maxSqm && Number(minSqm) > Number(maxSqm)
+      ? 'En az m², en çok m² değerinden büyük olamaz.'
+      : null;
+  const hasRangeError = Boolean(priceRangeError || sqmRangeError);
+
   const loadProperties = async () => {
+    if (hasRangeError) {
+      return;
+    }
     setLoading(true);
     try {
       const [sortBy, sortDir] = sortKey.split(':');
       const res = await fetchProperties({
         status: 'AKTIF',
         listing_type: listingType !== 'ALL' ? listingType : undefined,
-        property_type: propertyType !== 'ALL' ? propertyType : undefined,
+        property_type:
+          propertyType !== 'ALL' && propertyType !== 'MUSTAKIL_VILLA'
+            ? propertyType
+            : undefined,
         room_count: roomCount !== 'ALL' ? roomCount : undefined,
         city: city || undefined,
         district: district || undefined,
@@ -251,15 +267,22 @@ export function MarketplacePage({
 
   // Madde 5: Yalnızca Ara'ya basıldığında onaylanan (committedSearchQuery) metin üzerinden filtreleme
   const filteredProperties = useMemo(() => {
+    const typeFiltered =
+      propertyType === 'MUSTAKIL_VILLA'
+        ? properties.filter(
+            (p) =>
+              p.property_type === 'MUSTAKIL' || p.property_type === 'VILLA',
+          )
+        : properties;
     const q = normalizeTurkish(committedSearchQuery.trim());
-    if (!q) return properties;
-    return properties.filter((p) => {
+    if (!q) return typeFiltered;
+    return typeFiltered.filter((p) => {
       const haystack = normalizeTurkish(
         `${p.id} ${150000 + p.id} ${p.title} ${p.city} ${p.district} ${p.neighborhood} ${p.room_count} ${p.agency?.name ?? ''}`,
       );
       return haystack.includes(q);
     });
-  }, [properties, committedSearchQuery]);
+  }, [properties, committedSearchQuery, propertyType]);
 
   // Kullanıcının konumunu alarak bölgesel şehir tespiti (izin yoksa veya alınamazsa İstanbul)
   useEffect(() => {
@@ -463,6 +486,7 @@ export function MarketplacePage({
           {[
             { value: 'ALL', label: 'Tümü' },
             { value: 'DAIRE', label: 'Konut / Daire' },
+            { value: 'MUSTAKIL_VILLA', label: 'Müstakil & Villa' },
             { value: 'MUSTAKIL', label: 'Müstakil Ev' },
             { value: 'VILLA', label: 'Villa' },
             { value: 'ISYERI', label: 'İşyeri' },
@@ -498,6 +522,22 @@ export function MarketplacePage({
             onChange={(e) => setMaxPrice(formatDigitsOnly(e.target.value, 11))}
           />
         </div>
+        {priceRangeError && (
+          <div
+            role="alert"
+            style={{
+              marginTop: '6px',
+              padding: '6px 9px',
+              borderRadius: '8px',
+              backgroundColor: 'var(--color-danger-bg)',
+              color: 'var(--color-danger-text)',
+              fontSize: '12px',
+              fontWeight: 600,
+            }}
+          >
+            {priceRangeError}
+          </div>
+        )}
       </div>
 
       {/* Metrekare (Brüt) */}
@@ -517,6 +557,22 @@ export function MarketplacePage({
             onChange={(e) => setMaxSqm(formatDigitsOnly(e.target.value, 6))}
           />
         </div>
+        {sqmRangeError && (
+          <div
+            role="alert"
+            style={{
+              marginTop: '6px',
+              padding: '6px 9px',
+              borderRadius: '8px',
+              backgroundColor: 'var(--color-danger-bg)',
+              color: 'var(--color-danger-text)',
+              fontSize: '12px',
+              fontWeight: 600,
+            }}
+          >
+            {sqmRangeError}
+          </div>
+        )}
       </div>
 
       {/* Oda Sayısı */}
@@ -540,8 +596,13 @@ export function MarketplacePage({
         variant="primary"
         pill
         fullWidth
+        disabled={hasRangeError}
         leftIcon={<Search size={15} />}
         onClick={() => {
+          if (hasRangeError) {
+            onNotify(priceRangeError || sqmRangeError || 'Lütfen geçerli bir aralık giriniz.');
+            return;
+          }
           setMobileFilterOpen(false);
           void loadProperties();
         }}
@@ -681,7 +742,7 @@ export function MarketplacePage({
                   className="hepsi-quick-chip"
                   onClick={() => {
                     setListingType('SATILIK');
-                    setPropertyType('VILLA');
+                    setPropertyType('MUSTAKIL_VILLA');
                     onChangeListingType('SATILIK');
                   }}
                 >

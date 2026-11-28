@@ -207,7 +207,11 @@ def _build_property_gallery(prop: Property) -> list[str]:
         except Exception:
             pass
 
-    primary = (prop.image_url or "").strip() or GALLERY_PHOTO_POOL[0]
+    raw_primary = (prop.image_url or "").strip()
+    if prop.status == "TASLAK" and not raw_primary:
+        return []
+
+    primary = raw_primary or GALLERY_PHOTO_POOL[0]
     gallery = [primary]
     seed_idx = (prop.id or 1) * 3
     for offset in range(len(GALLERY_PHOTO_POOL)):
@@ -305,7 +309,7 @@ def serialize_property(
         "status": prop.status,
         "status_changed_at": prop.status_changed_at.isoformat() if prop.status_changed_at else "",
         "is_owner_id_verified": prop.is_owner_id_verified,
-        "image_url": gallery[0],
+        "image_url": gallery[0] if gallery else "",
         "images": gallery,
         "building_age": building_age,
         "bathroom_count": bathroom_count,
@@ -873,8 +877,14 @@ def get_property_info_sheet_data(
     can_see_owner = bool(
         current_user
         and current_user.role == "AGENT"
-        and current_user.agency_id == prop.agency_id
+        and current_user.agency_id is not None
+        and int(current_user.agency_id) == int(prop.agency_id)
     )
+    if prop.status != "AKTIF" and not can_see_owner:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Bilgi fişi üretilecek gayrimenkul ilanı bulunamadı.",
+        )
     seeker = (
         db.get(Customer, customer_id)
         if customer_id is not None and can_see_owner
@@ -932,6 +942,11 @@ def render_property_print_sheet(
         and current_user.agency_id is not None
         and int(current_user.agency_id) == int(prop.agency_id)
     )
+    if prop.status != "AKTIF" and not is_owner_agent:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Yazdırılacak gayrimenkul ilanı bulunamadı.",
+        )
     seeker = (
         db.get(Customer, customer_id)
         if customer_id is not None and is_owner_agent
@@ -1582,7 +1597,7 @@ def update_property_status(
     label = STATUS_LABELS.get(next_status, next_status)
     return {
         "message": f"İlan durumu '{label}' olarak güncellendi.",
-        "property": serialize_property(prop, db),
+        "property": serialize_property(prop, db, include_owner=True),
     }
 
 
@@ -1691,6 +1706,13 @@ def ai_recommend_properties(
                 }
             )
 
+    has_criteria = bool(extracted_criteria)
+    guidance_message = (
+        None
+        if has_criteria
+        else "Biraz daha detay verir misiniz? Ör. bölge, bütçe, oda sayısı"
+    )
+
     gemini_key = os.getenv("GEMINI_API_KEY", "").strip()
     if gemini_key and raw_prompt and not excluded_keys:
         try:
@@ -1754,10 +1776,12 @@ def ai_recommend_properties(
                             }
                         )
                 if recommendations:
+                    recommendations.sort(key=lambda r: r["score"], reverse=True)
                     return {
                         "engine": "Google Gemini 2.5 Flash (Structured Schema AI)",
                         "extracted_criteria": extracted_criteria,
-                        "is_exact_match": recommendations[0]["score"] >= 70,
+                        "is_exact_match": has_criteria and recommendations[0]["score"] >= 70,
+                        "message": guidance_message,
                         "recommendations": recommendations[:4],
                     }
         except Exception:
@@ -1867,7 +1891,8 @@ def ai_recommend_properties(
     return {
         "engine": "GİB e-Emlak Semantik Şema & Görsel Analiz Motoru",
         "extracted_criteria": extracted_criteria,
-        "is_exact_match": exact_match_found or not extracted_criteria,
+        "is_exact_match": bool(exact_match_found and has_criteria),
+        "message": guidance_message,
         "recommendations": scored_items[:4],
     }
 

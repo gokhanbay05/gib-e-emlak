@@ -485,7 +485,13 @@ export function App() {
           )}
 
           {isAllowedCorporate && route.page === 'calendar' && (
-            <CalendarPage session={session} onNotify={showToast} />
+            <CalendarPage
+              session={session}
+              onSelectProperty={(propertyId) =>
+                navigateTo('property-detail', { propertyId })
+              }
+              onNotify={showToast}
+            />
           )}
 
           {isAllowedCorporate && route.page === 'properties' && (

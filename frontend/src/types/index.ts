@@ -463,7 +463,7 @@ export interface CalendarAppointmentRecord {
   property_id: number | null;
   property_title: string;
   property_location: string;
-  customer_id: number;
+  customer_id: number | null;
   customer_name: string;
   customer_phone: string;
   customer_type: string;

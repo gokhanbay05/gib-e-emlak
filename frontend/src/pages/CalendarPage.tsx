@@ -52,6 +52,7 @@ import '../css/pages/CalendarPage.css';
 
 export interface CalendarPageProps {
   session: UserSession;
+  onSelectProperty?: (propertyId: number) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -83,7 +84,11 @@ function toDateKey(d: Date): string {
  * Onay Bekleyen Talepler (FR-5.4..5.5), Manuel Randevu Oluşturma (FR-5.11),
  * Tekrarlı Saat Kapatma (NONE/DAILY/WEEKLY), 6 Saat İptal Kuralı (BR-5.3) ve Geçmiş Randevu Notları (BR-5.7).
  */
-export function CalendarPage({ session, onNotify }: CalendarPageProps) {
+export function CalendarPage({
+  session,
+  onSelectProperty,
+  onNotify,
+}: CalendarPageProps) {
   const agencyId = session.agency?.id ?? 1;
   const advisors = useMemo(() => getAdvisorsForAgency(agencyId), [agencyId]);
   const currentAdvisor = advisors.find(
@@ -401,6 +406,14 @@ export function CalendarPage({ session, onNotify }: CalendarPageProps) {
         ? 1
         : Math.max(1, Math.min(14, Number(blockRepeatCount) || 1));
 
+    const resolvedAdvisorName =
+      selectedAdvisor !== 'ALL'
+        ? selectedAdvisor
+        : session.agency?.authorized_person ||
+          session.full_name ||
+          advisors[0]?.full_name ||
+          undefined;
+
     setSubmitting(true);
     try {
       for (let h = startH; h < endH; h++) {
@@ -408,7 +421,7 @@ export function CalendarPage({ session, onNotify }: CalendarPageProps) {
         const eIso = `${blockDate}T${String(h + 1).padStart(2, '0')}:00:00+03:00`;
         await createBlockedSlot({
           agency_id: agencyId,
-          advisor_name: selectedAdvisor !== 'ALL' ? selectedAdvisor : undefined,
+          advisor_name: resolvedAdvisorName,
           start_time: sIso,
           end_time: eIso,
           reason: blockReason.trim() || 'Manuel Kapatılan Mesai Aralığı',
@@ -603,7 +616,8 @@ export function CalendarPage({ session, onNotify }: CalendarPageProps) {
               >
                 <div style={{ minWidth: 0, flex: '1 1 220px' }}>
                   <div style={{ fontWeight: 700, fontSize: '13.5px' }}>
-                    {appt.customer_name} ({appt.customer_phone})
+                    {appt.customer_name}
+                    {appt.customer_phone ? ` (${appt.customer_phone})` : ''}
                   </div>
                   <div
                     style={{
@@ -921,7 +935,32 @@ export function CalendarPage({ session, onNotify }: CalendarPageProps) {
                       </div>
                       <div style={{ fontSize: '12.5px', color: 'var(--color-text-muted)', marginTop: '2px' }}>
                         {formatDateTimeTR(appt.start_time)} •{' '}
-                        {appt.property_title || formatAppointmentPurposeLabel(appt.purpose)}
+                        {appt.property_title &&
+                        appt.property_id &&
+                        onSelectProperty ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onSelectProperty(appt.property_id as number)
+                            }
+                            style={{
+                              background: 'none',
+                              border: 'none',
+                              padding: 0,
+                              color: 'var(--color-primary)',
+                              fontWeight: 600,
+                              textDecoration: 'underline',
+                              cursor: 'pointer',
+                              fontSize: 'inherit',
+                              textAlign: 'left',
+                            }}
+                          >
+                            {appt.property_title}
+                          </button>
+                        ) : (
+                          appt.property_title ||
+                          formatAppointmentPurposeLabel(appt.purpose)
+                        )}
                       </div>
                       {appt.meeting_notes && (
                         <div style={{ fontSize: '12.5px', marginTop: '4px', color: 'var(--color-text-body)' }}>
@@ -1001,7 +1040,10 @@ export function CalendarPage({ session, onNotify }: CalendarPageProps) {
               }}
             >
               <div style={{ fontWeight: 800, fontSize: '15px' }}>
-                {selectedAppt.customer_name} ({selectedAppt.customer_phone})
+                {selectedAppt.customer_name}
+                {selectedAppt.customer_phone
+                  ? ` (${selectedAppt.customer_phone})`
+                  : ''}
               </div>
               <div style={{ fontSize: '13px', color: 'var(--color-text-body)' }}>
                 {selectedAppt.property_title ||
@@ -1035,6 +1077,7 @@ export function CalendarPage({ session, onNotify }: CalendarPageProps) {
                     selectedAppt.status === 'IPTAL_EDILDI'
                       ? [{ value: 'IPTAL_EDILDI', label: 'İptal Edildi' }]
                       : []),
+                    { value: 'DUSTU', label: 'Düştü (Onay Süresi Doldu)' },
                   ]}
                 />
 

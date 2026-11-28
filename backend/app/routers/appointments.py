@@ -1,4 +1,10 @@
 from datetime import date, datetime, time, timedelta, timezone
+try:
+    from zoneinfo import ZoneInfo
+
+    ISTANBUL_TZ = ZoneInfo("Europe/Istanbul")
+except Exception:
+    ISTANBUL_TZ = timezone(timedelta(hours=3))
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
@@ -173,7 +179,7 @@ def _send_appointment_emails(
         pass
 
 
-def _expire_stale_pending_appointments(db: Session) -> int:
+def _expire_stale_pending_appointments(db: Session, commit: bool = True) -> int:
     """BR-5.4: Randevu saatine 6 saatten az kalıp hâlâ onaylanmayan talepleri otomatik DUSTU yapar."""
     now_utc = datetime.now(timezone.utc)
     cutoff = now_utc + timedelta(hours=6)
@@ -188,7 +194,10 @@ def _expire_stale_pending_appointments(db: Session) -> int:
             appt.status = "DUSTU"
             dropped_appts.append(appt)
     if dropped_appts:
-        db.commit()
+        if commit:
+            db.commit()
+        else:
+            db.flush()
         for appt in dropped_appts:
             _send_appointment_emails(
                 db, appt, "DROPPED", "Randevu saatine 6 saat kala onaylanmadığı için düştü (BR-5.4)."
@@ -336,13 +345,13 @@ def get_calendar_overview(
     if start_date:
         parsed_start = _parse_iso_date(start_date, "start_date")
         range_start = datetime.combine(
-            parsed_start, time.min, tzinfo=timezone.utc
-        )
+            parsed_start, time.min, tzinfo=ISTANBUL_TZ
+        ).astimezone(timezone.utc)
     if end_date:
         parsed_end = _parse_iso_date(end_date, "end_date")
         range_end = datetime.combine(
-            parsed_end, time.max, tzinfo=timezone.utc
-        )
+            parsed_end, time.max, tzinfo=ISTANBUL_TZ
+        ).astimezone(timezone.utc)
 
     if range_start and range_end and range_end < range_start:
         raise HTTPException(
@@ -353,6 +362,8 @@ def get_calendar_overview(
     appt_stmt = select(Appointment).order_by(Appointment.start_time.asc())
     if customer_id is not None:
         appt_stmt = appt_stmt.where(Appointment.customer_id == customer_id)
+        if current_user and current_user.role == "AGENT":
+            appt_stmt = appt_stmt.where(Appointment.agency_id == agency_id)
     else:
         appt_stmt = appt_stmt.where(Appointment.agency_id == agency_id)
 
@@ -508,7 +519,11 @@ def create_blocked_slot(
             },
         )
 
-    cleaned_advisor = (payload.advisor_name or "").strip() or "Selim Karahan"
+    cleaned_advisor = (
+        (payload.advisor_name or "").strip()
+        or (agency.authorized_person or "").strip()
+        or (current_user.full_name or "").strip()
+    )
     # BR-06: Aktif randevu çakışma kontrolü (danışman bazlı + timezone güvenli)
     active_appointments = list(
         db.scalars(
@@ -710,7 +725,7 @@ def create_appointment(
         text("SELECT pg_advisory_xact_lock(:lock_key)"),
         {"lock_key": 500000 + int(payload.agency_id)},
     )
-    _expire_stale_pending_appointments(db)
+    _expire_stale_pending_appointments(db, commit=False)
 
     agency = db.get(Agency, payload.agency_id)
     if agency is None:
@@ -718,6 +733,15 @@ def create_appointment(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Emlak ofisi bulunamadı.",
         )
+
+    prop_obj: Property | None = None
+    if payload.property_id:
+        prop_obj = db.get(Property, payload.property_id)
+        if prop_obj is None or prop_obj.status != "AKTIF":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="UC-5.1 / BR-4.1: Yalnızca aktif durumdaki ilanlar için randevu oluşturulabilir.",
+            )
 
     req_start = _ensure_utc(payload.start_time)
     req_end = _ensure_utc(payload.end_time)
@@ -977,7 +1001,7 @@ def approve_appointment(
         text("SELECT pg_advisory_xact_lock(:lock_key)"),
         {"lock_key": 500000 + int(appt.agency_id)},
     )
-    _expire_stale_pending_appointments(db)
+    _expire_stale_pending_appointments(db, commit=False)
     db.refresh(appt)
 
     if appt.status != "ONAY_BEKLIYOR":
@@ -1078,6 +1102,17 @@ def cancel_appointment(
             detail="Yalnızca kendi randevunuzu iptal edebilirsiniz.",
         )
 
+    if appt.status in {"TAMAMLANDI", "IPTAL_EDILDI", "DUSTU"}:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Bu randevu '{appt.status}' durumunda olduğu için iptal edilemez.",
+        )
+    if is_owner_agent and appt.status == "ONAY_BEKLIYOR":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="BR-5.1: Onay bekleyen randevu talepleri emlakçı tarafından reddedilemez veya iptal edilemez.",
+        )
+
     start_utc = _ensure_utc(appt.start_time)
     now_utc = datetime.now(timezone.utc)
     hours_until = (start_utc - now_utc).total_seconds() / 3600.0
@@ -1097,7 +1132,9 @@ def cancel_appointment(
     _send_appointment_emails(db, appt, "CANCELLED", appt.cancel_reason or "")
     return {
         "message": "Randevunuz iptal edildi ve danışman bilgilendirildi.",
-        "appointment": serialize_appointment(appt, db),
+        "appointment": serialize_appointment(
+            appt, db, include_meeting_notes=is_owner_agent
+        ),
     }
 
 
@@ -1147,9 +1184,15 @@ def dismiss_cancellation_notice(
 def check_property_chat_access(
     property_id: int = Query(...),
     customer_id: int = Query(...),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
     """Müşterinin ilgili ilana randevu veya satış başvurusu üzerinden sohbet yetkisi olup olmadığını döner."""
+    if current_user.role == "CUSTOMER" and int(current_user.customer_id or 0) != int(customer_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="NFR-5.3: Başka bir müşterinin erişim bilgisini sorgulayamazsınız.",
+        )
     prop = db.get(Property, property_id)
     is_owner = prop is not None and prop.owner_customer_id == customer_id
     appt = db.scalar(
@@ -1182,9 +1225,47 @@ def update_appointment_details(
 
     now_utc = datetime.now(timezone.utc)
     start_utc = _ensure_utc(appt.start_time)
+    end_utc = _ensure_utc(appt.end_time)
     became_cancelled = False
 
     if payload.status and payload.status in {"AKTIF", "TAMAMLANDI", "IPTAL_EDILDI"}:
+        if payload.status == "AKTIF" and appt.status != "AKTIF":
+            active_conflicts = list(
+                db.scalars(
+                    select(Appointment).where(
+                        Appointment.agency_id == appt.agency_id,
+                        Appointment.advisor_name == appt.advisor_name,
+                        Appointment.status == "AKTIF",
+                        Appointment.id != appt.id,
+                    )
+                ).all()
+            )
+            for other in active_conflicts:
+                if (
+                    _ensure_utc(other.start_time) < end_utc
+                    and _ensure_utc(other.end_time) > start_utc
+                ):
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="BR-5.5 / NFR-5.1: Bu saat diliminde danışmanın başka bir aktif randevusu bulunmaktadır.",
+                    )
+            slot_conflicts = list(
+                db.scalars(
+                    select(BlockedSlot).where(
+                        BlockedSlot.agency_id == appt.agency_id,
+                        BlockedSlot.advisor_name == appt.advisor_name,
+                    )
+                ).all()
+            )
+            for slot in slot_conflicts:
+                if (
+                    _ensure_utc(slot.start_time) < end_utc
+                    and _ensure_utc(slot.end_time) > start_utc
+                ):
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="BR-5.5 / NFR-5.1: Bu saat dilimi danışman için manuel olarak kapatılmıştır.",
+                    )
         if payload.status == "IPTAL_EDILDI" and appt.status == "ONAY_BEKLIYOR":
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,

@@ -992,7 +992,7 @@ export function AgencyProfilePage({
             type="password"
             value={advPassword}
             onChange={(e) => setAdvPassword(e.target.value)}
-            placeholder="En az 6 karakter"
+            placeholder="En az 8 karakter (harf, rakam, sembol)"
           />
           <Input
             label="Uzmanlık Bölgesi"

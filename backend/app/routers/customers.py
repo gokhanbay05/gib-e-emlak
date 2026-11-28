@@ -308,15 +308,24 @@ def _matches_search(item: dict, raw_search: str) -> bool:
 
 
 def _assert_customer_access(
-    current_user: User, customer: Customer, db: Session
+    current_user: User,
+    customer: Customer,
+    db: Session,
+    *,
+    require_owner: bool = False,
 ) -> None:
-    """NFR-2.1 / BR-2.1: Ajan yalnızca kendi ajansına ait veya kendi ajansından randevusu olan müşterilere erişebilir."""
+    """NFR-2.1 / BR-2.1: Ajan yalnızca kendi ajansına ait (veya salt-okunur erişimde randevusu olan) müşterilere erişebilir."""
     if (
         customer.agency_id is not None
         and current_user.agency_id is not None
         and int(customer.agency_id) == int(current_user.agency_id)
     ):
         return
+    if require_owner:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="BR-2.1: Bu işlem yalnızca müşterinin kayıtlı olduğu emlak işletmesi tarafından yapılabilir.",
+        )
     has_appt = db.scalar(
         select(Appointment.id)
         .where(
@@ -402,7 +411,7 @@ def list_customers(
             key=lambda item: (item["property_count"], item["id"]),
             reverse=reverse,
         )
-    elif sort_field == "customer_type":
+    elif sort_field in {"customer_type", "type"}:
         serialized.sort(
             key=lambda item: (
                 turkish_sort_key(item["customer_type"]),
@@ -435,7 +444,10 @@ def get_customer_detail(
 
     properties = db.scalars(
         select(Property)
-        .where(Property.owner_customer_id == customer.id)
+        .where(
+            Property.owner_customer_id == customer.id,
+            Property.agency_id == current_user.agency_id,
+        )
         .order_by(Property.created_at.desc(), Property.id.desc())
     ).all()
 
@@ -465,7 +477,10 @@ def get_customer_detail(
 
     appts = db.scalars(
         select(Appointment)
-        .where(Appointment.customer_id == customer.id)
+        .where(
+            Appointment.customer_id == customer.id,
+            Appointment.agency_id == current_user.agency_id,
+        )
         .order_by(Appointment.start_time.desc(), Appointment.id.desc())
     ).all()
 
@@ -554,7 +569,7 @@ def update_customer(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Güncellenecek müşteri kaydı bulunamadı.",
         )
-    _assert_customer_access(current_user, customer, db)
+    _assert_customer_access(current_user, customer, db, require_owner=True)
 
     cleaned = _validate_customer_fields(
         first_name=payload.first_name,
@@ -606,7 +621,7 @@ def delete_customer(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Silinecek müşteri kaydı bulunamadı.",
         )
-    _assert_customer_access(current_user, customer, db)
+    _assert_customer_access(current_user, customer, db, require_owner=True)
 
     owned_count = (
         db.scalar(
@@ -663,7 +678,7 @@ def match_customer_properties(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Müşteri kaydı bulunamadı.",
         )
-    _assert_customer_access(current_user, customer, db)
+    _assert_customer_access(current_user, customer, db, require_owner=True)
 
     types_list = _get_customer_types(customer)
     allowed_listing_types: set[str] = set()
