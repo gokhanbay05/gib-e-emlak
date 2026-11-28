@@ -28,6 +28,9 @@ class Agency(Base):
     is_ttbs_verified: Mapped[bool] = mapped_column(
         Boolean, default=True, nullable=False
     )
+    ttbs_status: Mapped[str] = mapped_column(
+        String(24), default="APPROVED", nullable=False
+    )
     logo_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     work_start_hour: Mapped[int] = mapped_column(Integer, default=9, nullable=False)

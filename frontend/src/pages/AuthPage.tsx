@@ -1,13 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
+  ImagePlus,
   KeyRound,
   Lock,
   Mail,
   Phone,
   ShieldCheck,
+  Trash2,
 } from 'lucide-react';
+import { uploadAgencyLogo } from '../api/agencies';
 import {
   forgotPassword,
   loginAccount,
@@ -93,8 +96,13 @@ export function AuthPage({
   const [district, setDistrict] = useState('Çankaya');
   const [neighborhood, setNeighborhood] = useState('Kızılırmak Mah.');
   const [addressDetail, setAddressDetail] = useState('');
+  const [logoUrl, setLogoUrl] = useState('');
+  const [logoUploading, setLogoUploading] = useState(false);
+  const [logoError, setLogoError] = useState<string | null>(null);
+  const logoFileRef = useRef<HTMLInputElement | null>(null);
   const [ttbsVerification, setTtbsVerification] =
     useState<TTBSVerifyResult | null>(null);
+  const [ttbsServiceDown, setTtbsServiceDown] = useState(false);
 
   // E-posta doğrulama
   const [pendingVerifyEmail, setPendingVerifyEmail] = useState('');
@@ -202,6 +210,37 @@ export function AuthPage({
     }
   };
 
+  const handleRegisterLogoChange = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setLogoError(null);
+
+    if (!['image/png', 'image/jpeg', 'image/jpg'].includes(file.type)) {
+      setLogoError('Ofis logosu yalnızca PNG veya JPG formatında olabilir.');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      const mb = (file.size / (1024 * 1024)).toFixed(2);
+      setLogoError(`Logo boyutu en fazla 2 MB olabilir (Seçilen: ${mb} MB).`);
+      return;
+    }
+
+    setLogoUploading(true);
+    try {
+      const res = await uploadAgencyLogo(file, true);
+      setLogoUrl(res.url);
+    } catch (err) {
+      setLogoError(
+        err instanceof Error ? err.message : 'Logo yüklenemedi.',
+      );
+    } finally {
+      setLogoUploading(false);
+    }
+  };
+
   const handleRegister = async (role: 'CUSTOMER' | 'AGENT') => {
     setFieldErrors({});
     setStatusMessage(null);
@@ -255,8 +294,10 @@ export function AuthPage({
         ...(role === 'AGENT'
           ? {
               ttbs_document_no: ttbsNo.trim(),
+              ttbs_service_unavailable: ttbsServiceDown,
               agency_name: agencyName.trim(),
               office_phone: officePhone.trim(),
+              logo_url: logoUrl || undefined,
               city,
               district,
               neighborhood,
@@ -1040,6 +1081,29 @@ export function AuthPage({
                 </Badge>
               )}
 
+              <label
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  fontSize: '12px',
+                  color: 'var(--color-text-muted)',
+                  cursor: 'pointer',
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={ttbsServiceDown}
+                  onChange={(e) => setTtbsServiceDown(e.target.checked)}
+                  style={{ accentColor: 'var(--color-primary)' }}
+                />
+                <span>
+                  BR-1.3: Belge doğrulama servisine ulaşılamıyor (Hesabı
+                  &quot;Onay Bekliyor&quot; olarak oluştur, yönetici manuel
+                  onaylasın)
+                </span>
+              </label>
+
               <div
                 style={{
                   display: 'grid',
@@ -1050,6 +1114,8 @@ export function AuthPage({
                 <Input
                   label="Emlak İşletmesi Ünvanı"
                   value={agencyName}
+                  maxLength={100}
+                  showCharCount
                   onChange={(e) => setAgencyName(e.target.value)}
                   error={fieldErrors.agency_name}
                   placeholder="Örn: Başkent Vizyon Gayrimenkul"
@@ -1066,6 +1132,7 @@ export function AuthPage({
                 <Input
                   label="Yetkili Adı"
                   value={firstName}
+                  maxLength={50}
                   onChange={(e) =>
                     setFirstName(sanitizeNameInput(e.target.value))
                   }
@@ -1074,6 +1141,7 @@ export function AuthPage({
                 <Input
                   label="Yetkili Soyadı"
                   value={lastName}
+                  maxLength={50}
                   onChange={(e) =>
                     setLastName(sanitizeNameInput(e.target.value))
                   }
@@ -1142,6 +1210,8 @@ export function AuthPage({
                 <Input
                   label="Açık Adres"
                   value={addressDetail}
+                  maxLength={300}
+                  showCharCount
                   onChange={(e) => setAddressDetail(e.target.value)}
                   error={fieldErrors.address_detail}
                   placeholder="Cadde, Sokak, Plaza No"
@@ -1154,6 +1224,114 @@ export function AuthPage({
                   error={fieldErrors.password}
                   placeholder="En az 8 karakter"
                 />
+              </div>
+
+              <div
+                style={{
+                  padding: '12px 14px',
+                  borderRadius: '12px',
+                  backgroundColor: 'var(--color-bg-surface-alt)',
+                  border: logoError
+                    ? '1px solid var(--color-danger-text)'
+                    : '1px solid var(--color-border-subtle)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '8px',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '10px',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                    {logoUrl ? (
+                      <img
+                        src={logoUrl}
+                        alt="Ofis Logosu"
+                        style={{
+                          width: '44px',
+                          height: '44px',
+                          borderRadius: '10px',
+                          objectFit: 'cover',
+                          border: '1px solid var(--color-border-default)',
+                          flexShrink: 0,
+                        }}
+                      />
+                    ) : (
+                      <div
+                        style={{
+                          width: '44px',
+                          height: '44px',
+                          borderRadius: '10px',
+                          backgroundColor: 'var(--color-bg-surface)',
+                          border: '1px dashed var(--color-border-default)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          color: 'var(--color-text-muted)',
+                          flexShrink: 0,
+                        }}
+                      >
+                        <ImagePlus size={18} />
+                      </div>
+                    )}
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: '12.5px', fontWeight: 700 }}>
+                        Ofis Logosu (Opsiyonel)
+                      </div>
+                      <div style={{ fontSize: '11.5px', color: 'var(--color-text-muted)' }}>
+                        PNG veya JPG formatında, en fazla 2 MB
+                      </div>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <input
+                      ref={logoFileRef}
+                      type="file"
+                      accept="image/png,image/jpeg"
+                      style={{ display: 'none' }}
+                      onChange={(e) => void handleRegisterLogoChange(e)}
+                    />
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      pill
+                      disabled={logoUploading}
+                      leftIcon={<ImagePlus size={14} />}
+                      onClick={() => logoFileRef.current?.click()}
+                    >
+                      {logoUploading
+                        ? 'Yükleniyor...'
+                        : logoUrl
+                          ? 'Logoyu Değiştir'
+                          : 'Logo Seç'}
+                    </Button>
+                    {logoUrl && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        pill
+                        leftIcon={<Trash2 size={13} />}
+                        onClick={() => {
+                          setLogoUrl('');
+                          setLogoError(null);
+                        }}
+                      >
+                        Kaldır
+                      </Button>
+                    )}
+                  </div>
+                </div>
+                {logoError && (
+                  <span style={{ fontSize: '12px', color: 'var(--color-danger-text)', fontWeight: 600 }}>
+                    {logoError}
+                  </span>
+                )}
               </div>
 
               {renderKvkkConsent()}

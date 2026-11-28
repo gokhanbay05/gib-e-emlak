@@ -1,6 +1,6 @@
 from datetime import date, datetime, time, timedelta, timezone
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -58,7 +58,28 @@ def _parse_iso_date(value: str, param_name: str) -> date:
         ) from exc
 
 
-def serialize_appointment(appt: Appointment, db: Session) -> dict:
+def _expire_stale_pending_appointments(db: Session) -> int:
+    """BR-5.4: Randevu saatine 6 saatten az kalıp hâlâ onaylanmayan talepleri otomatik DUSTU yapar."""
+    now_utc = datetime.now(timezone.utc)
+    cutoff = now_utc + timedelta(hours=6)
+    pending_list = list(
+        db.scalars(
+            select(Appointment).where(Appointment.status == "ONAY_BEKLIYOR")
+        ).all()
+    )
+    dropped = 0
+    for appt in pending_list:
+        if _ensure_utc(appt.start_time) <= cutoff:
+            appt.status = "DUSTU"
+            dropped += 1
+    if dropped > 0:
+        db.commit()
+    return dropped
+
+
+def serialize_appointment(
+    appt: Appointment, db: Session, include_meeting_notes: bool = True
+) -> dict:
     """Randevu modelini müşteri, emlak ve BR-07 iptal uygunluğu alanlarıyla serileştirir."""
     customer = appt.customer or db.get(Customer, appt.customer_id)
     prop = appt.property_item or (
@@ -70,7 +91,7 @@ def serialize_appointment(appt: Appointment, db: Session) -> dict:
     end_utc = _ensure_utc(appt.end_time)
     now_utc = datetime.now(timezone.utc)
     hours_until_start = round((start_utc - now_utc).total_seconds() / 3600.0, 2)
-    can_cancel = appt.status == "AKTIF" and hours_until_start >= 6.0
+    can_cancel = appt.status in {"AKTIF", "ONAY_BEKLIYOR"} and hours_until_start >= 6.0
 
     customer_name = (
         f"{customer.first_name} {customer.last_name}".strip()
@@ -98,7 +119,7 @@ def serialize_appointment(appt: Appointment, db: Session) -> dict:
         "start_time": start_utc.isoformat(),
         "end_time": end_utc.isoformat(),
         "status": appt.status,
-        "meeting_notes": appt.meeting_notes or "",
+        "meeting_notes": (appt.meeting_notes or "") if include_meeting_notes else "",
         "rating_dismissed": bool(appt.rating_dismissed),
         "rating_submitted": bool(appt.rating_submitted),
         "cancelled_by": appt.cancelled_by or "",
@@ -173,6 +194,7 @@ def get_calendar_overview(
     db: Session = Depends(get_db),
 ) -> dict:
     """Seçilen emlak işletmesinin/danışmanın randevularını ve manuel kapalı saatlerini getirir."""
+    _expire_stale_pending_appointments(db)
     if customer_id is not None:
         if current_user is None:
             raise HTTPException(
@@ -252,6 +274,9 @@ def get_calendar_overview(
         slot for slot in all_slots if _in_range(slot.start_time, slot.end_time)
     ]
 
+    pending_count = sum(
+        1 for a in filtered_appointments if a.status == "ONAY_BEKLIYOR"
+    )
     active_count = sum(1 for a in filtered_appointments if a.status == "AKTIF")
     completed_count = sum(
         1 for a in filtered_appointments if a.status == "TAMAMLANDI"
@@ -259,6 +284,7 @@ def get_calendar_overview(
     cancelled_count = sum(
         1 for a in filtered_appointments if a.status == "IPTAL_EDILDI"
     )
+    dropped_count = sum(1 for a in filtered_appointments if a.status == "DUSTU")
 
     is_owning_agent = bool(
         current_user
@@ -275,7 +301,7 @@ def get_calendar_overview(
     return {
         "agency_id": agency_id,
         "appointments": [
-            serialize_appointment(appt, db)
+            serialize_appointment(appt, db, include_meeting_notes=is_owning_agent)
             if can_view_details
             else _serialize_public_slot_appointment(appt)
             for appt in filtered_appointments
@@ -286,9 +312,11 @@ def get_calendar_overview(
         ],
         "counts": {
             "total_appointments": len(filtered_appointments),
+            "pending_appointments": pending_count,
             "active_appointments": active_count,
             "completed_appointments": completed_count,
             "cancelled_appointments": cancelled_count,
+            "dropped_appointments": dropped_count,
             "blocked_slots_count": len(filtered_slots),
         },
         "working_hours": {
@@ -411,20 +439,79 @@ def create_blocked_slot(
             )
 
     cleaned_reason = (payload.reason or "").strip() or "Emlakçı Manuel Kapattı"
-    new_slot = BlockedSlot(
-        agency_id=payload.agency_id,
-        advisor_name=cleaned_advisor,
-        start_time=req_start,
-        end_time=req_end,
-        reason=cleaned_reason,
-    )
-    db.add(new_slot)
-    db.commit()
-    db.refresh(new_slot)
+    repeat_mode = (payload.repeat_mode or "NONE").strip().upper()
+    repeat_count = max(1, min(14, int(payload.repeat_count or 1)))
+    if repeat_mode not in {"NONE", "DAILY", "WEEKLY"}:
+        repeat_mode = "NONE"
+    if repeat_mode == "NONE":
+        repeat_count = 1
 
+    day_step = 1 if repeat_mode == "DAILY" else (7 if repeat_mode == "WEEKLY" else 0)
+    created_slots: list[BlockedSlot] = []
+    dropped_pending = 0
+
+    pending_appts = list(
+        db.scalars(
+            select(Appointment).where(
+                Appointment.agency_id == payload.agency_id,
+                Appointment.status == "ONAY_BEKLIYOR",
+                Appointment.advisor_name == cleaned_advisor,
+            )
+        ).all()
+    )
+
+    for idx in range(repeat_count):
+        delta = timedelta(days=idx * day_step)
+        cur_start = req_start + delta
+        cur_end = req_end + delta
+
+        # Tekrarlanan günlerde çakışan aktif randevu veya mevcut kapalı slot varsa atla (ilk gün zaten yukarıda doğrulandı)
+        if idx > 0:
+            has_appt_conflict = any(
+                _ensure_utc(a.start_time) < cur_end and _ensure_utc(a.end_time) > cur_start
+                for a in active_appointments
+            )
+            has_slot_conflict = any(
+                _ensure_utc(s.start_time) < cur_end and _ensure_utc(s.end_time) > cur_start
+                for s in existing_slots
+            )
+            if has_appt_conflict or has_slot_conflict:
+                continue
+
+        # UC-5.2 (2a): Kapatılan saatte onay bekleyen talepler otomatik düşer
+        for pend in pending_appts:
+            if (
+                pend.status == "ONAY_BEKLIYOR"
+                and _ensure_utc(pend.start_time) < cur_end
+                and _ensure_utc(pend.end_time) > cur_start
+            ):
+                pend.status = "DUSTU"
+                dropped_pending += 1
+
+        new_slot = BlockedSlot(
+            agency_id=payload.agency_id,
+            advisor_name=cleaned_advisor,
+            start_time=cur_start,
+            end_time=cur_end,
+            reason=cleaned_reason,
+        )
+        db.add(new_slot)
+        created_slots.append(new_slot)
+
+    db.commit()
+    for s in created_slots:
+        db.refresh(s)
+
+    extra_msg = (
+        f" ({dropped_pending} bekleyen talep otomatik düşürüldü.)"
+        if dropped_pending > 0
+        else ""
+    )
     return {
-        "message": "Seçilen saat dilimi takvimde manuel olarak kapatıldı.",
-        "blocked_slot": serialize_blocked_slot(new_slot),
+        "message": f"{len(created_slots)} adet saat dilimi takvimde manuel olarak kapatıldı.{extra_msg}",
+        "blocked_slot": serialize_blocked_slot(created_slots[0]),
+        "created_count": len(created_slots),
+        "dropped_pending": dropped_pending,
     }
 
 
@@ -457,12 +544,25 @@ def create_appointment(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    """Müşteri için seçilen emlak ofisi ve ilana randevu oluşturur."""
-    if current_user.role == "CUSTOMER" and payload.user_id and int(payload.user_id) != int(current_user.id):
+    """
+    Müşteri randevu talebi (ONAY_BEKLIYOR — BR-5.4..5.6) veya emlakçı manuel randevusu (AKTIF — FR-5.11).
+    NFR-5.1: Aynı saat diliminde eşzamanlı çakışmayı önlemek için PostgreSQL advisory lock kullanır.
+    """
+    is_agent_manual = current_user.role == "AGENT"
+    if is_agent_manual:
+        assert_agency_access(current_user, payload.agency_id)
+    elif payload.user_id and int(payload.user_id) != int(current_user.id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Başka bir kullanıcı adına randevu oluşturamazsınız.",
         )
+
+    db.execute(
+        text("SELECT pg_advisory_xact_lock(:lock_key)"),
+        {"lock_key": 500000 + int(payload.agency_id)},
+    )
+    _expire_stale_pending_appointments(db)
+
     agency = db.get(Agency, payload.agency_id)
     if agency is None:
         raise HTTPException(
@@ -470,24 +570,24 @@ def create_appointment(
             detail="Emlak ofisi bulunamadı.",
         )
 
-    tc_ok, cleaned_tc, tc_err = validate_tc_identity_no(payload.tc_identity_no or "")
-    if not tc_ok:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"BR-04 Kimlik Doğrulaması: {tc_err}",
-        )
-
     req_start = _ensure_utc(payload.start_time)
     req_end = _ensure_utc(payload.end_time)
+    now_utc = datetime.now(timezone.utc)
     if req_end <= req_start:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Bitiş saati başlangıç saatinden sonra olmalıdır.",
         )
+    if req_start <= now_utc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Geçmiş tarih veya saate randevu oluşturulamaz.",
+        )
 
     cleaned_advisor = (payload.advisor_name or "").strip() or (
         agency.authorized_person if agency else "Selim Karahan"
     )
+
     # Çakışma kontrolü (Danışman bazlı aktif randevular ve kapalı saatler)
     active_appointments = list(
         db.scalars(
@@ -502,7 +602,7 @@ def create_appointment(
         if _ensure_utc(existing.start_time) < req_end and _ensure_utc(existing.end_time) > req_start:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Seçilen saat diliminde danışmanın başka bir randevusu bulunmaktadır. Lütfen farklı bir saat seçiniz.",
+                detail="Seçilen saat diliminde danışmanın başka bir onaylı randevusu bulunmaktadır. Lütfen farklı bir saat seçiniz.",
             )
 
     existing_slots = list(
@@ -517,57 +617,102 @@ def create_appointment(
         if _ensure_utc(slot.start_time) < req_end and _ensure_utc(slot.end_time) > req_start:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Seçilen saat dilimi emlak ofisi tarafından kapatılmıştır. Lütfen farklı bir saat seçiniz.",
+                detail="BR-5.2: Seçilen saat dilimi emlak ofisi tarafından kapatılmıştır. Lütfen farklı bir saat seçiniz.",
             )
 
     customer_id: int | None = None
     linked_user: User | None = None
-    if payload.user_id:
-        linked_user = db.get(User, payload.user_id)
-        if linked_user and linked_user.customer_id:
-            customer_id = linked_user.customer_id
-            existing_cust = db.get(Customer, customer_id)
-            if existing_cust is not None:
-                if existing_cust.agency_id is None:
-                    existing_cust.agency_id = payload.agency_id
-                if payload.customer_phone and payload.customer_phone.strip():
-                    existing_cust.mobile_phone = payload.customer_phone.strip()
-                existing_cust.tc_identity_no = cleaned_tc
-                existing_cust.is_tc_verified = True
+    customer_display_name = (payload.customer_name or "").strip()
 
-    if customer_id is None:
-        # Aynı T.C. Kimlik Numarasına sahip mevcut müşteri varsa mükerrer kayıt oluşturma
-        tc_match = db.scalar(
-            select(Customer)
-            .where(Customer.tc_identity_no == cleaned_tc)
-            .order_by(Customer.id.asc())
-        )
-        if tc_match is not None:
-            customer_id = tc_match.id
-            if payload.customer_phone and payload.customer_phone.strip():
-                tc_match.mobile_phone = payload.customer_phone.strip()
-            tc_match.is_tc_verified = True
-        else:
-            parts = payload.customer_name.strip().split()
-            first_name = parts[0] if parts else "Müşteri"
-            last_name = " ".join(parts[1:]) if len(parts) > 1 else "Kaydı"
-            new_cust = Customer(
-                agency_id=payload.agency_id,
-                first_name=first_name,
-                last_name=last_name,
-                mobile_phone=payload.customer_phone.strip(),
-                tc_identity_no=cleaned_tc,
-                is_tc_verified=True,
-                customer_type="ALICI",
-                source="ONLINE_RANDEVU",
-                notes="İlan detay sayfasından T.C. doğrulamalı randevu oluşturdu.",
+    if is_agent_manual and payload.customer_id:
+        existing_crm = db.get(Customer, payload.customer_id)
+        if existing_crm is None or (
+            existing_crm.agency_id is not None
+            and existing_crm.agency_id != payload.agency_id
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Seçilen CRM müşterisi ofisinizde bulunamadı.",
             )
-            db.add(new_cust)
-            db.flush()
-            customer_id = new_cust.id
+        customer_id = existing_crm.id
+        customer_display_name = (
+            f"{existing_crm.first_name} {existing_crm.last_name}".strip()
+        )
+    else:
+        tc_ok, cleaned_tc, tc_err = validate_tc_identity_no(payload.tc_identity_no or "")
+        if not tc_ok:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"BR-04 Kimlik Doğrulaması: {tc_err}",
+            )
 
-    if linked_user is not None and not linked_user.customer_id:
-        linked_user.customer_id = customer_id
+        if payload.user_id:
+            linked_user = db.get(User, payload.user_id)
+            if linked_user and linked_user.customer_id:
+                customer_id = linked_user.customer_id
+                existing_cust = db.get(Customer, customer_id)
+                if existing_cust is not None:
+                    if existing_cust.agency_id is None:
+                        existing_cust.agency_id = payload.agency_id
+                    if payload.customer_phone and payload.customer_phone.strip():
+                        existing_cust.mobile_phone = payload.customer_phone.strip()
+                    existing_cust.tc_identity_no = cleaned_tc
+                    existing_cust.is_tc_verified = True
+
+        if customer_id is None:
+            tc_match = db.scalar(
+                select(Customer)
+                .where(Customer.tc_identity_no == cleaned_tc)
+                .order_by(Customer.id.asc())
+            )
+            if tc_match is not None:
+                customer_id = tc_match.id
+                if payload.customer_phone and payload.customer_phone.strip():
+                    tc_match.mobile_phone = payload.customer_phone.strip()
+                tc_match.is_tc_verified = True
+            else:
+                parts = customer_display_name.split()
+                first_name = parts[0] if parts else "Müşteri"
+                last_name = " ".join(parts[1:]) if len(parts) > 1 else "Kaydı"
+                new_cust = Customer(
+                    agency_id=payload.agency_id,
+                    first_name=first_name,
+                    last_name=last_name,
+                    mobile_phone=payload.customer_phone.strip(),
+                    tc_identity_no=cleaned_tc,
+                    is_tc_verified=True,
+                    customer_type="ALICI",
+                    source="ONLINE_RANDEVU",
+                    notes="İlan detay sayfasından T.C. doğrulamalı randevu oluşturdu.",
+                )
+                db.add(new_cust)
+                db.flush()
+                customer_id = new_cust.id
+
+        if linked_user is not None and not linked_user.customer_id:
+            linked_user.customer_id = customer_id
+
+    # BR-5.6: Müşterinin aynı emlak ofisinde aynı anda en fazla 3 bekleyen talebi olabilir
+    if not is_agent_manual:
+        pending_for_customer = list(
+            db.scalars(
+                select(Appointment).where(
+                    Appointment.agency_id == payload.agency_id,
+                    Appointment.customer_id == customer_id,
+                    Appointment.status == "ONAY_BEKLIYOR",
+                )
+            ).all()
+        )
+        if len(pending_for_customer) >= 3:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    "BR-5.6: Aynı emlak ofisinde aynı anda en fazla 3 adet onay bekleyen "
+                    "randevu talebiniz olabilir. Mevcut taleplerinizin sonuçlanmasını bekleyin."
+                ),
+            )
+
+    initial_status = "AKTIF" if is_agent_manual else "ONAY_BEKLIYOR"
 
     appt = Appointment(
         agency_id=payload.agency_id,
@@ -578,13 +723,12 @@ def create_appointment(
         purpose=payload.purpose or "ILAN_GOSTERIMI",
         start_time=req_start,
         end_time=req_end,
-        status="AKTIF",
-        meeting_notes=(payload.meeting_notes or "").strip(),
+        status=initial_status,
+        meeting_notes="",
     )
     db.add(appt)
     db.flush()
 
-    # Randevu gönderildiğinde Alıcı/Kiracı ile Sorumlu Danışman arasında kontrollü sohbet odası oluştur
     prop_obj = db.get(Property, payload.property_id) if payload.property_id else None
     thread = ChatThread(
         agency_id=payload.agency_id,
@@ -602,25 +746,126 @@ def create_appointment(
     db.add(thread)
     db.flush()
 
-    welcome_msg = ChatMessage(
-        thread_id=thread.id,
-        sender_role="AGENT",
-        sender_name=cleaned_advisor,
-        content=(
-            f"Merhaba {payload.customer_name.strip()}, "
-            f"{prop_obj.title if prop_obj else 'gayrimenkul gösterim'} randevunuz alındı. "
-            f"Randevu öncesi tüm sorularınızı buradan bana iletebilirsiniz."
-        ),
+    welcome_text = (
+        f"Merhaba {customer_display_name}, "
+        f"{prop_obj.title if prop_obj else 'gayrimenkul gösterim'} için manuel randevunuz oluşturuldu."
+        if is_agent_manual
+        else (
+            f"Merhaba {customer_display_name}, "
+            f"{prop_obj.title if prop_obj else 'gayrimenkul gösterim'} randevu talebiniz alındı "
+            f"(Onay Bekliyor). Danışmanınız onayladığında bilgilendirileceksiniz."
+        )
     )
-    db.add(welcome_msg)
+    db.add(
+        ChatMessage(
+            thread_id=thread.id,
+            sender_role="AGENT",
+            sender_name=cleaned_advisor,
+            content=welcome_text,
+        )
+    )
 
     db.commit()
     db.refresh(appt)
 
     return {
-        "message": "Randevunuz başarıyla oluşturuldu ve danışmanla mesajlaşma odası açıldı.",
-        "appointment": serialize_appointment(appt, db),
+        "message": (
+            "Manuel randevu oluşturuldu ve takvime işlendi."
+            if is_agent_manual
+            else "Randevu talebiniz 'Onay Bekliyor' durumunda emlak ofisine iletildi."
+        ),
+        "appointment": serialize_appointment(
+            appt, db, include_meeting_notes=is_agent_manual
+        ),
         "thread_id": thread.id,
+    }
+
+
+@router.post("/{appointment_id}/approve")
+def approve_appointment(
+    appointment_id: int,
+    current_user: User = Depends(require_agent),
+    db: Session = Depends(get_db),
+) -> dict:
+    """
+    FR-5.5 / BR-5.5 / UC-5.2 / NFR-5.1:
+    Emlakçı 'Onay Bekliyor' durumundaki talebi onaylar (Reddetme yoktur).
+    Aynı saat dilimine gelen diğer bekleyen talepler otomatik 'DUSTU' olur.
+    """
+    appt = db.get(Appointment, appointment_id)
+    if appt is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Onaylanacak randevu talebi bulunamadı.",
+        )
+    assert_agency_access(current_user, appt.agency_id)
+
+    db.execute(
+        text("SELECT pg_advisory_xact_lock(:lock_key)"),
+        {"lock_key": 500000 + int(appt.agency_id)},
+    )
+    _expire_stale_pending_appointments(db)
+    db.refresh(appt)
+
+    if appt.status != "ONAY_BEKLIYOR":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Bu randevu şu an '{appt.status}' durumunda olduğu için onaylanamaz.",
+        )
+
+    req_start = _ensure_utc(appt.start_time)
+    req_end = _ensure_utc(appt.end_time)
+
+    # Çakışan aktif randevu kontrolü (NFR-5.1)
+    active_conflicts = list(
+        db.scalars(
+            select(Appointment).where(
+                Appointment.agency_id == appt.agency_id,
+                Appointment.advisor_name == appt.advisor_name,
+                Appointment.status == "AKTIF",
+                Appointment.id != appt.id,
+            )
+        ).all()
+    )
+    for other in active_conflicts:
+        if _ensure_utc(other.start_time) < req_end and _ensure_utc(other.end_time) > req_start:
+            appt.status = "DUSTU"
+            db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="BR-5.5: Bu saat diliminde başka bir randevu zaten onaylanmış. Bu talep otomatik düşürüldü.",
+            )
+
+    appt.status = "AKTIF"
+
+    # BR-5.5: Aynı saat dilimine gelen diğer bekleyen talepleri otomatik DUSTU yap
+    other_pending = list(
+        db.scalars(
+            select(Appointment).where(
+                Appointment.agency_id == appt.agency_id,
+                Appointment.advisor_name == appt.advisor_name,
+                Appointment.status == "ONAY_BEKLIYOR",
+                Appointment.id != appt.id,
+            )
+        ).all()
+    )
+    dropped_others = 0
+    for other in other_pending:
+        if _ensure_utc(other.start_time) < req_end and _ensure_utc(other.end_time) > req_start:
+            other.status = "DUSTU"
+            dropped_others += 1
+
+    db.commit()
+    db.refresh(appt)
+    suffix = (
+        f" Aynı saatteki {dropped_others} diğer bekleyen talep otomatik düşürüldü."
+        if dropped_others > 0
+        else ""
+    )
+    return {
+        "message": f"Randevu talebi onaylandı ve takvime işlendi.{suffix}",
+        "appointment": serialize_appointment(appt, db, include_meeting_notes=True),
+        "dropped_competing_count": dropped_others,
     }
 
 
@@ -742,7 +987,7 @@ def update_appointment_details(
     current_user: User = Depends(require_agent),
     db: Session = Depends(get_db),
 ) -> dict:
-    """Takvim içinden randevu durumunu ve görüşme notunu günceller."""
+    """Takvim içinden randevu durumunu ve geçmiş randevu görüşme notunu (BR-5.7) günceller."""
     appt = db.get(Appointment, appointment_id)
     if appt is None:
         raise HTTPException(
@@ -751,21 +996,42 @@ def update_appointment_details(
         )
     assert_agency_access(current_user, appt.agency_id)
 
+    now_utc = datetime.now(timezone.utc)
+    start_utc = _ensure_utc(appt.start_time)
+
     if payload.status and payload.status in {"AKTIF", "TAMAMLANDI", "IPTAL_EDILDI"}:
+        if payload.status == "IPTAL_EDILDI" and appt.status == "AKTIF":
+            hours_until = (start_utc - now_utc).total_seconds() / 3600.0
+            if hours_until < 6.0:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="BR-5.3: Randevuya 6 saatten az kaldığı için iptal edilemez.",
+                )
         appt.status = payload.status
         if payload.status == "IPTAL_EDILDI":
             appt.cancelled_by = "AGENT"
             appt.cancel_ack_dismissed = True
-            appt.cancelled_at = datetime.now(timezone.utc)
+            appt.cancelled_at = now_utc
 
     if payload.meeting_notes is not None:
-        appt.meeting_notes = payload.meeting_notes.strip()
+        cleaned_notes = payload.meeting_notes.strip()
+        if len(cleaned_notes) > 1000:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Görüşme notu en fazla 1000 karakter olabilir.",
+            )
+        if cleaned_notes and start_utc > now_utc and appt.status != "TAMAMLANDI":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="BR-5.7: Görüşme notu yalnızca tarihi geçmiş veya tamamlanmış randevulara eklenebilir.",
+            )
+        appt.meeting_notes = cleaned_notes
 
     db.commit()
     db.refresh(appt)
     return {
         "message": "Randevu bilgileri güncellendi.",
-        "appointment": serialize_appointment(appt, db),
+        "appointment": serialize_appointment(appt, db, include_meeting_notes=True),
     }
 
 

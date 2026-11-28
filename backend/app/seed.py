@@ -22,6 +22,7 @@ def _apply_schema_migrations() -> None:
         conn.execute(text("ALTER TABLE agencies ADD COLUMN IF NOT EXISTS work_start_hour INTEGER DEFAULT 9"))
         conn.execute(text("ALTER TABLE agencies ADD COLUMN IF NOT EXISTS work_end_hour INTEGER DEFAULT 18"))
         conn.execute(text("ALTER TABLE agencies ADD COLUMN IF NOT EXISTS working_days VARCHAR(80) DEFAULT 'Pzt,Sal,Çar,Per,Cum,Cmt'"))
+        conn.execute(text("ALTER TABLE agencies ADD COLUMN IF NOT EXISTS ttbs_status VARCHAR(24) DEFAULT 'APPROVED'"))
         conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url VARCHAR(500)"))
         conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_login_attempts INTEGER DEFAULT 0"))
         conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until TIMESTAMPTZ"))
@@ -38,9 +39,14 @@ def _apply_schema_migrations() -> None:
         conn.execute(text("ALTER TABLE properties ADD COLUMN IF NOT EXISTS is_furnished BOOLEAN DEFAULT FALSE"))
         conn.execute(text("ALTER TABLE properties ADD COLUMN IF NOT EXISTS deed_status VARCHAR(80) DEFAULT 'Kat Mülkiyetli'"))
         conn.execute(text("ALTER TABLE properties ADD COLUMN IF NOT EXISTS usage_status VARCHAR(80) DEFAULT 'Boş / Hemen Teslim'"))
+        conn.execute(text("ALTER TABLE customers ADD COLUMN IF NOT EXISTS customer_types VARCHAR(120)"))
+        conn.execute(text("ALTER TABLE customers ADD COLUMN IF NOT EXISTS demand_json TEXT"))
         conn.execute(text("ALTER TABLE properties ADD COLUMN IF NOT EXISTS features_json TEXT"))
         conn.execute(text("ALTER TABLE properties ADD COLUMN IF NOT EXISTS images_json TEXT"))
         conn.execute(text("ALTER TABLE properties ADD COLUMN IF NOT EXISTS advisor_name VARCHAR(120)"))
+        conn.execute(text("ALTER TABLE properties ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION"))
+        conn.execute(text("ALTER TABLE properties ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION"))
+        conn.execute(text("ALTER TABLE properties ADD COLUMN IF NOT EXISTS status_changed_at TIMESTAMPTZ"))
         conn.execute(text("ALTER TABLE appointments ADD COLUMN IF NOT EXISTS advisor_name VARCHAR(120) DEFAULT 'Selim Karahan'"))
         conn.execute(text("ALTER TABLE appointments ADD COLUMN IF NOT EXISTS rating_dismissed BOOLEAN DEFAULT FALSE"))
         conn.execute(text("ALTER TABLE appointments ADD COLUMN IF NOT EXISTS rating_submitted BOOLEAN DEFAULT FALSE"))
@@ -52,14 +58,17 @@ def _apply_schema_migrations() -> None:
 
 def init_db_and_seed(force_reset: bool = False) -> dict:
     """PostgreSQL tablolarını oluşturur; boşsa veya force_reset=True ise temiz başlangıç verisini yükler."""
-    if force_reset:
-        with engine.begin() as conn:
-            conn.execute(text("DROP TABLE IF EXISTS customer_search_requests CASCADE"))
-        Base.metadata.drop_all(bind=engine)
-    Base.metadata.create_all(bind=engine)
+    with engine.begin() as lock_conn:
+        lock_conn.execute(text("SELECT pg_advisory_xact_lock(420420)"))
+        if force_reset:
+            lock_conn.execute(text("DROP TABLE IF EXISTS customer_search_requests CASCADE"))
+            Base.metadata.drop_all(bind=lock_conn)
+        Base.metadata.create_all(bind=lock_conn)
+
     _apply_schema_migrations()
 
     with SessionLocal() as db:
+        db.execute(text("SELECT pg_advisory_xact_lock(420421)"))
         if not force_reset:
             existing_agency = db.scalar(select(Agency).limit(1))
             if existing_agency is not None:

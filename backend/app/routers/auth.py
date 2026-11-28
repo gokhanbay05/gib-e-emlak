@@ -85,6 +85,9 @@ def serialize_user_session(user: User, db: Session) -> dict:
                 "address": agency.address,
                 "ttbs_document_no": agency.ttbs_document_no,
                 "is_ttbs_verified": agency.is_ttbs_verified,
+                "ttbs_status": agency.ttbs_status or (
+                    "APPROVED" if agency.is_ttbs_verified else "PENDING_APPROVAL"
+                ),
                 "logo_url": agency.logo_url,
             }
             if agency
@@ -136,8 +139,12 @@ def register_user(payload: RegisterRequest, db: Session = Depends(get_db)) -> di
     last_name = payload.last_name.strip()
     if len(first_name) < 2 or DIGIT_RE.search(first_name):
         field_errors["first_name"] = "Ad en az 2 harf olmalı ve rakam içermemelidir."
+    elif len(first_name) > 50:
+        field_errors["first_name"] = "Ad en fazla 50 karakter olabilir."
     if len(last_name) < 2 or DIGIT_RE.search(last_name):
         field_errors["last_name"] = "Soyad en az 2 harf olmalı ve rakam içermemelidir."
+    elif len(last_name) > 50:
+        field_errors["last_name"] = "Soyad en fazla 50 karakter olabilir."
 
     normalized_email = payload.email.strip().lower()
     if not EMAIL_RE.match(normalized_email):
@@ -164,14 +171,36 @@ def register_user(payload: RegisterRequest, db: Session = Depends(get_db)) -> di
     province_name = ""
 
     if role == "AGENT":
-        ttbs_ok, province_name, ttbs_msg = validate_ttbs_number(
-            payload.ttbs_document_no or "",
-            db=db,
-            agency_model=Agency,
-            check_duplicate=True,
+        import os
+
+        service_down = bool(payload.ttbs_service_unavailable) or (
+            os.getenv("TTBS_SERVICE_UNAVAILABLE", "").strip().lower()
+            in {"1", "true", "yes"}
         )
-        if not ttbs_ok:
-            field_errors["ttbs_document_no"] = ttbs_msg
+        cleaned_ttbs = re.sub(r"\s+", "", payload.ttbs_document_no or "")
+        if service_down:
+            if not re.fullmatch(r"\d{7}", cleaned_ttbs):
+                field_errors["ttbs_document_no"] = (
+                    "Yetki Belge No 7 haneli sayısal olmalıdır."
+                )
+            elif db.scalar(
+                select(Agency).where(Agency.ttbs_document_no == cleaned_ttbs)
+            ):
+                field_errors["ttbs_document_no"] = (
+                    "BR-1.5: Bu yetki belge numarası sistemde zaten kayıtlı."
+                )
+            else:
+                ttbs_msg = "BR-1.3: Doğrulama servisine ulaşılamadı — Hesap 'Onay Bekliyor' durumunda oluşturuldu"
+                province_name = "Onay Bekliyor"
+        else:
+            ttbs_ok, province_name, ttbs_msg = validate_ttbs_number(
+                payload.ttbs_document_no or "",
+                db=db,
+                agency_model=Agency,
+                check_duplicate=True,
+            )
+            if not ttbs_ok:
+                field_errors["ttbs_document_no"] = ttbs_msg
 
         if not payload.agency_name or len(payload.agency_name.strip()) < 3:
             field_errors["agency_name"] = "Emlak ofisi ismi en az 3 karakter olmalıdır."
@@ -192,6 +221,8 @@ def register_user(payload: RegisterRequest, db: Session = Depends(get_db)) -> di
             field_errors["neighborhood"] = "Lütfen mahalle seçiniz."
         if not payload.address_detail or len(payload.address_detail.strip()) < 5:
             field_errors["address_detail"] = "Açık adres detayı en az 5 karakter olmalıdır."
+        elif len(payload.address_detail.strip()) > 300:
+            field_errors["address_detail"] = "Açık adres detayı en fazla 300 karakter olabilir."
 
     if field_errors:
         raise HTTPException(
@@ -213,6 +244,12 @@ def register_user(payload: RegisterRequest, db: Session = Depends(get_db)) -> di
             if payload.logo_url and payload.logo_url.strip()
             else random.choice(DEFAULT_AGENCY_LOGOS)
         )
+        import os
+
+        is_pending_ttbs = bool(payload.ttbs_service_unavailable) or (
+            os.getenv("TTBS_SERVICE_UNAVAILABLE", "").strip().lower()
+            in {"1", "true", "yes"}
+        )
         new_agency = Agency(
             name=payload.agency_name.strip(),  # type: ignore[union-attr]
             authorized_person=full_name,
@@ -223,7 +260,8 @@ def register_user(payload: RegisterRequest, db: Session = Depends(get_db)) -> di
             phone=formatted_office_phone,
             mobile_phone=formatted_phone,
             ttbs_document_no=re.sub(r"\s+", "", payload.ttbs_document_no or ""),
-            is_ttbs_verified=True,
+            is_ttbs_verified=not is_pending_ttbs,
+            ttbs_status="PENDING_APPROVAL" if is_pending_ttbs else "APPROVED",
             logo_url=assigned_logo,
             description=f"{payload.agency_name.strip()} ({province_name})",
         )
@@ -656,8 +694,12 @@ def update_user_profile(
     last_name = payload.last_name.strip()
     if len(first_name) < 2 or DIGIT_RE.search(first_name):
         field_errors["first_name"] = "Ad en az 2 harf olmalı ve rakam içermemelidir."
+    elif len(first_name) > 50:
+        field_errors["first_name"] = "Ad en fazla 50 karakter olabilir."
     if len(last_name) < 2 or DIGIT_RE.search(last_name):
         field_errors["last_name"] = "Soyad en az 2 harf olmalı ve rakam içermemelidir."
+    elif len(last_name) > 50:
+        field_errors["last_name"] = "Soyad en fazla 50 karakter olabilir."
 
     normalized_email = payload.email.strip().lower()
     if not EMAIL_RE.match(normalized_email):

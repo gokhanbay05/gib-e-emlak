@@ -501,6 +501,7 @@ export function App() {
             <CustomersPage
               session={session}
               globalSearchQuery={route.searchQuery}
+              onSelectProperty={handleSelectProperty}
               onNotify={showToast}
             />
           )}

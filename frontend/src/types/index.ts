@@ -15,6 +15,7 @@ export interface SessionAgency {
   address: string;
   ttbs_document_no: string;
   is_ttbs_verified: boolean;
+  ttbs_status?: 'APPROVED' | 'PENDING_APPROVAL';
   logo_url?: string | null;
 }
 
@@ -55,6 +56,7 @@ export interface AgencyRecord {
   tax_number: string;
   ttbs_document_no: string;
   is_ttbs_verified: boolean;
+  ttbs_status?: 'APPROVED' | 'PENDING_APPROVAL';
   logo_url: string;
   description: string;
   working_hours?: {
@@ -76,6 +78,22 @@ export interface AgencyRecord {
 
 export type CustomerType = 'ALICI' | 'SATICI' | 'KIRALAYAN' | 'KIRACI';
 
+export interface CustomerDemand {
+  property_type?: string | null;
+  min_budget?: number | null;
+  max_budget?: number | null;
+  city?: string | null;
+  district?: string | null;
+  room_count?: string | null;
+  extra_notes?: string | null;
+}
+
+export interface CustomerMatchItem {
+  property: PropertyRecord;
+  score: number;
+  reasons: string[];
+}
+
 export interface CustomerRecord {
   [key: string]: unknown;
   id: number;
@@ -90,6 +108,8 @@ export interface CustomerRecord {
   tc_identity_masked?: string;
   is_tc_verified: boolean;
   customer_type: CustomerType;
+  customer_types?: CustomerType[];
+  demand?: CustomerDemand | null;
   source: string;
   notes: string;
   property_count: number;
@@ -166,6 +186,8 @@ export interface CustomerCreatePayload {
   email?: string;
   tc_identity_no?: string;
   customer_type: CustomerType | string;
+  customer_types?: CustomerType[];
+  demand?: CustomerDemand | null;
   notes?: string;
 }
 
@@ -177,11 +199,13 @@ export interface CustomerUpdatePayload {
   email?: string;
   tc_identity_no?: string;
   customer_type: CustomerType | string;
+  customer_types?: CustomerType[];
+  demand?: CustomerDemand | null;
   notes?: string;
 }
 
 export type ListingType = 'SATILIK' | 'KIRALIK';
-export type PropertyType = 'DAIRE' | 'VILLA' | 'ISYERI' | 'ARSA';
+export type PropertyType = 'DAIRE' | 'MUSTAKIL' | 'VILLA' | 'ISYERI' | 'ARSA';
 export type RoomCountType = '1+0' | '1+1' | '2+1' | '3+1' | '4+1' | '5+1';
 export type HeatingType =
   | 'DOGALGAZ_KOMBI'
@@ -189,7 +213,12 @@ export type HeatingType =
   | 'YERDEN_ISITMA'
   | 'KLIMA'
   | 'SOBA';
-export type PropertyStatus = 'AKTIF' | 'SATILDI' | 'KIRALANDI' | 'PASIF';
+export type PropertyStatus =
+  | 'TASLAK'
+  | 'AKTIF'
+  | 'SATILDI'
+  | 'KIRALANDI'
+  | 'PASIF';
 
 export interface PropertyAgencySummary {
   id: number;
@@ -206,6 +235,7 @@ export interface PropertyAgencySummary {
   address: string;
   ttbs_document_no: string;
   is_ttbs_verified: boolean;
+  ttbs_status?: 'APPROVED' | 'PENDING_APPROVAL';
   logo_url: string;
 }
 
@@ -278,11 +308,12 @@ export interface PropertyInfoSheetData {
 
 export interface PropertyCounts {
   ALL: number;
+  TASLAK?: number;
   AKTIF: number;
   SATILDI: number;
   KIRALANDI: number;
   PASIF: number;
-  [key: string]: number;
+  [key: string]: number | undefined;
 }
 
 export interface LocationOption {
@@ -416,7 +447,12 @@ export type AppointmentPurpose =
   | 'ILAN_GOSTERIMI'
   | 'MULK_SATIS_YETKISI'
   | 'GENEL_DANISMANLIK';
-export type AppointmentStatus = 'AKTIF' | 'TAMAMLANDI' | 'IPTAL_EDILDI';
+export type AppointmentStatus =
+  | 'ONAY_BEKLIYOR'
+  | 'AKTIF'
+  | 'TAMAMLANDI'
+  | 'IPTAL_EDILDI'
+  | 'DUSTU';
 
 export interface CalendarAppointmentRecord {
   [key: string]: unknown;
@@ -460,9 +496,11 @@ export interface BlockedSlotRecord {
 
 export interface CalendarCounts {
   total_appointments: number;
+  pending_appointments?: number;
   active_appointments: number;
   completed_appointments: number;
   cancelled_appointments: number;
+  dropped_appointments?: number;
   blocked_slots_count: number;
 }
 
@@ -484,6 +522,8 @@ export interface BlockedSlotCreatePayload {
   start_time: string;
   end_time: string;
   reason: string;
+  repeat_mode?: 'NONE' | 'DAILY' | 'WEEKLY';
+  repeat_count?: number;
 }
 
 export interface AgencyReviewRecord {

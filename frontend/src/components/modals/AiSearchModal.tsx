@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { CornerDownLeft, MapPin, Sparkles, X } from 'lucide-react';
 import {
   fetchAiPropertyRecommendations,
+  type AiCriterionChip,
   type AiRecommendationItem,
 } from '../../api/properties';
 import type { PropertyRecord } from '../../types';
@@ -39,21 +40,49 @@ export function AiSearchModal({
   const [submittedQuery, setSubmittedQuery] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState<AiRecommendationItem[]>([]);
+  const [criteriaChips, setCriteriaChips] = useState<AiCriterionChip[]>([]);
+  const [excludedKeys, setExcludedKeys] = useState<string[]>([]);
+  const [isExactMatch, setIsExactMatch] = useState(true);
+  const [validationError, setValidationError] = useState<string | null>(null);
 
-  const runAiQuery = async (text: string) => {
+  const runAiQuery = async (text: string, nextExcluded: string[] = []) => {
     const cleaned = text.trim();
-    if (!cleaned) return;
+    if (cleaned.length < 10) {
+      setValidationError(
+        'Biraz daha detay verir misiniz? Arama metni en az 10 karakter olmalıdır (Örn: Çankaya 3+1 4 milyona kadar).',
+      );
+      return;
+    }
+    if (cleaned.length > 300) {
+      setValidationError('Akıllı arama metni en fazla 300 karakter olabilir.');
+      return;
+    }
+    setValidationError(null);
     setSubmittedQuery(cleaned);
-    setPrompt('');
+    setExcludedKeys(nextExcluded);
+    if (nextExcluded.length === 0) setPrompt('');
     setLoading(true);
     try {
-      const res = await fetchAiPropertyRecommendations(cleaned);
+      const res = await fetchAiPropertyRecommendations(cleaned, nextExcluded);
       setResults(res.recommendations);
-    } catch {
+      setCriteriaChips(res.extracted_criteria ?? []);
+      setIsExactMatch(res.is_exact_match !== false);
+    } catch (err) {
       setResults([]);
+      setValidationError(
+        err instanceof Error
+          ? err.message
+          : 'Yapay zekâ araması şu an yanıt veremiyor. Klasik filtreleri kullanabilirsiniz.',
+      );
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleRemoveChip = (chipKey: string) => {
+    if (!submittedQuery) return;
+    const nextExcluded = [...excludedKeys, chipKey];
+    void runAiQuery(submittedQuery, nextExcluded);
   };
 
   return (
@@ -173,6 +202,21 @@ export function AiSearchModal({
                 </div>
               )}
 
+              {validationError && (
+                <div
+                  style={{
+                    padding: '10px 14px',
+                    borderRadius: '10px',
+                    backgroundColor: 'var(--color-danger-bg)',
+                    color: 'var(--color-danger-text)',
+                    fontSize: '12.5px',
+                    fontWeight: 600,
+                  }}
+                >
+                  {validationError}
+                </div>
+              )}
+
               {!loading && submittedQuery && (
                 <div
                   style={{
@@ -181,9 +225,55 @@ export function AiSearchModal({
                     gap: '12px',
                   }}
                 >
+                  {criteriaChips.length > 0 && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <span
+                        style={{
+                          fontSize: '12px',
+                          color: 'var(--color-text-muted)',
+                          fontWeight: 600,
+                        }}
+                      >
+                        Anlaşılan Kriterler:
+                      </span>
+                      {criteriaChips.map((chip) => (
+                        <button
+                          key={chip.key}
+                          type="button"
+                          onClick={() => handleRemoveChip(chip.key)}
+                          title="Bu kriteri kaldır ve sonuçları yenile"
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                            padding: '4px 10px',
+                            borderRadius: '999px',
+                            border: '1px solid rgba(124, 58, 237, 0.35)',
+                            backgroundColor: 'rgba(124, 58, 237, 0.1)',
+                            color: 'var(--color-ai-accent)',
+                            fontSize: '12px',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <span>{chip.label}</span>
+                          <X size={12} />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
                   <div style={{ fontSize: '13.5px', fontWeight: 700 }}>
-                    Talebinizle eşleşen {results.length} gayrimenkul önerisi
-                    bulundu:
+                    {isExactMatch
+                      ? `Talebinizle eşleşen ${results.length} gayrimenkul önerisi bulundu:`
+                      : `Tam eşleşme bulunamadı — Kriterlerinize en yakın Benzer İlanlar (${results.length}):`}
                   </div>
                   {results.map((item) => {
                     const p = item.property;
@@ -287,11 +377,22 @@ export function AiSearchModal({
               >
                 <input
                   type="text"
+                  maxLength={300}
                   className="ai-search-text-input"
-                  placeholder="Aradığınız evi kendi cümlelerinizle tarif edin (Örn: Çankaya'da 3+1 satılık)..."
+                  placeholder="Aradığınız evi kendi cümlelerinizle tarif edin (10–300 karakter)..."
                   value={prompt}
                   onChange={(e) => setPrompt(e.target.value)}
                 />
+                <span
+                  style={{
+                    fontSize: '11px',
+                    color: 'var(--color-text-muted)',
+                    fontWeight: 600,
+                    flexShrink: 0,
+                  }}
+                >
+                  {prompt.length}/300
+                </span>
                 <Button
                   type="submit"
                   variant="ghost"

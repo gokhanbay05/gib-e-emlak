@@ -12,6 +12,7 @@ export interface InputProps
   inputSize?: 'sm' | 'md' | 'lg';
   multiline?: boolean;
   rows?: number;
+  showCharCount?: boolean;
 }
 
 export const Input = React.forwardRef<HTMLInputElement, InputProps>(
@@ -27,13 +28,34 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
       inputSize = 'md',
       multiline = false,
       rows = 3,
+      showCharCount = false,
       ...props
     },
     ref,
   ) => {
+    const currentLen =
+      typeof props.value === 'string' ? props.value.length : 0;
+    const maxLen = props.maxLength;
+    const isNearLimit =
+      typeof maxLen === 'number' && maxLen > 0 && currentLen >= maxLen;
+
     return (
       <div className="input-container">
-        {label && <label className="input-label">{label}</label>}
+        {(label || (showCharCount && typeof maxLen === 'number')) && (
+          <div className="input-label-row">
+            {label ? <label className="input-label">{label}</label> : <span />}
+            {showCharCount && typeof maxLen === 'number' && (
+              <span
+                className={cn(
+                  'input-char-count',
+                  isNearLimit && 'is-limit',
+                )}
+              >
+                {currentLen}/{maxLen}
+              </span>
+            )}
+          </div>
+        )}
 
         <div className="input-wrapper">
           {icon && <div className="input-icon-left">{icon}</div>}
@@ -41,6 +63,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
           {multiline ? (
             <textarea
               rows={rows}
+              maxLength={maxLen}
               className={cn(
                 'input-field',
                 'input-textarea',

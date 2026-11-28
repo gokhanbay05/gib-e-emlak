@@ -124,6 +124,7 @@ export function formatListingTypeLabel(type: string): string {
 
 export const PROPERTY_TYPE_LABELS: Record<string, string> = {
   DAIRE: 'Daire',
+  MUSTAKIL: 'Müstakil Ev',
   VILLA: 'Villa',
   ISYERI: 'İşyeri',
   ARSA: 'Arsa',
@@ -146,6 +147,7 @@ export function formatHeatingTypeLabel(type: string): string {
 }
 
 export const PROPERTY_STATUS_LABELS: Record<string, string> = {
+  TASLAK: 'Taslak',
   AKTIF: 'Aktif',
   SATILDI: 'Satıldı',
   KIRALANDI: 'Kiralandı',
@@ -176,9 +178,11 @@ export function formatAppointmentPurposeLabel(purpose: string): string {
 }
 
 export const APPOINTMENT_STATUS_LABELS: Record<string, string> = {
-  AKTIF: 'Aktif',
+  ONAY_BEKLIYOR: 'Onay Bekliyor',
+  AKTIF: 'Onaylandı',
   TAMAMLANDI: 'Tamamlandı',
   IPTAL_EDILDI: 'İptal Edildi',
+  DUSTU: 'Düştü',
 };
 
 export function formatAppointmentStatusLabel(status: string): string {

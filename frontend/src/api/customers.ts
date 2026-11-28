@@ -2,6 +2,7 @@ import type {
   CustomerCategoryCounts,
   CustomerCreatePayload,
   CustomerDetailRecord,
+  CustomerMatchItem,
   CustomerRecord,
   CustomerUpdatePayload,
 } from '../types';
@@ -76,4 +77,24 @@ export function updateCustomer(
       body: JSON.stringify(payload),
     },
   );
+}
+
+export function deleteCustomer(
+  customerId: number,
+): Promise<{ message: string; deleted_id: number }> {
+  return apiRequest<{ message: string; deleted_id: number }>(
+    `/api/customers/${customerId}`,
+    {
+      method: 'DELETE',
+    },
+  );
+}
+
+export function fetchCustomerMatches(customerId: number): Promise<{
+  customer_id: number;
+  customer_name: string;
+  has_demand: boolean;
+  matches: CustomerMatchItem[];
+}> {
+  return apiRequest(`/api/customers/${customerId}/matches`);
 }

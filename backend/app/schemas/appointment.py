@@ -20,19 +20,32 @@ class BlockedSlotCreateRequest(BaseModel):
         max_length=160,
         description="Manuel saat kapatma nedeni",
     )
+    repeat_mode: str = Field(
+        default="NONE",
+        description="Tekrar modu: NONE (Tek Seferlik), DAILY (Her Gün), WEEKLY (Her Hafta)",
+    )
+    repeat_count: int = Field(
+        default=1,
+        ge=1,
+        le=14,
+        description="Tekrar sayısı (1–14)",
+    )
 
 
 class AppointmentCreateRequest(BaseModel):
-    """Müşterinin ilan detay sayfasından randevu oluşturma isteği."""
+    """Müşteri veya emlakçı (FR-5.11) tarafından randevu oluşturma isteği."""
 
     agency_id: int = Field(..., description="Emlak Ofisi ID")
     property_id: int | None = Field(default=None, description="İlan ID")
     user_id: int | None = Field(default=None, description="Kullanıcı ID")
+    customer_id: int | None = Field(
+        default=None, description="FR-5.11 Manuel randevuda kayıtlı müşteri ID"
+    )
     advisor_name: str | None = Field(
         default="Selim Karahan", description="Sorumlu Danışman Adı Soyadı"
     )
-    customer_name: str = Field(..., description="Müşteri Ad Soyad")
-    customer_phone: str = Field(..., description="Müşteri Telefon")
+    customer_name: str = Field(default="", description="Müşteri Ad Soyad")
+    customer_phone: str = Field(default="", description="Müşteri Telefon")
     tc_identity_no: str | None = Field(
         default=None, description="11 haneli T.C. Kimlik Numarası (BR-04)"
     )

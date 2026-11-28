@@ -111,3 +111,34 @@ export function updateAgencyWorkingHours(
     body: JSON.stringify(payload),
   });
 }
+
+export function uploadAgencyLogo(
+  file: File,
+  isRegistration = false,
+): Promise<{ url: string; filename: string; size_bytes: number; message: string }> {
+  const formData = new FormData();
+  formData.append('file', file);
+  const endpoint = isRegistration ? '/api/uploads/register-logo' : '/api/uploads/logo';
+  return apiRequest(endpoint, {
+    method: 'POST',
+    body: formData,
+  });
+}
+
+export function fetchPendingTtbsAgencies(): Promise<{
+  agencies: AgencyRecord[];
+}> {
+  return apiRequest<{ agencies: AgencyRecord[] }>(
+    '/api/agencies/pending-approvals',
+  );
+}
+
+export function approveAgencyTtbs(agencyId: number): Promise<{
+  message: string;
+  agency: AgencyRecord;
+}> {
+  return apiRequest<{ message: string; agency: AgencyRecord }>(
+    `/api/agencies/${agencyId}/approve-ttbs`,
+    { method: 'POST' },
+  );
+}

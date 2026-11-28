@@ -12,6 +12,7 @@ import {
   toIstanbulTimeHHMM,
 } from '../../lib/utils';
 import type {
+  AppointmentPurpose,
   AppointmentType,
   BlockedSlotRecord,
   CalendarAppointmentRecord,
@@ -61,6 +62,7 @@ export function AppointmentModal({
   const [slot, setSlot] = useState('10:00');
   const [appointmentType, setAppointmentType] =
     useState<AppointmentType>('FIZIKI');
+  const [purpose, setPurpose] = useState<AppointmentPurpose>('ILAN_GOSTERIMI');
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [tcIdentityNo, setTcIdentityNo] = useState('');
@@ -209,7 +211,7 @@ export function AppointmentModal({
         customer_phone: phoneClean,
         tc_identity_no: tcIdentityNo.trim(),
         appointment_type: appointmentType,
-        purpose: 'ILAN_GOSTERIMI',
+        purpose,
         start_time: startIso,
         end_time: endIso,
         meeting_notes:
@@ -243,7 +245,7 @@ export function AppointmentModal({
             disabled={submitting}
             onClick={() => void handleSubmit()}
           >
-            {submitting ? 'Kaydediliyor...' : 'Randevuyu Onayla'}
+            {submitting ? 'Gönderiliyor...' : 'Randevu Talebi Gönder'}
           </Button>
         </>
       }
@@ -319,6 +321,20 @@ export function AppointmentModal({
           options={[
             { value: 'FIZIKI', label: 'Yerinde Fiziki Konut Gösterimi' },
             { value: 'TELEFON', label: 'Telefon / Online Ön Bilgilendirme' },
+          ]}
+        />
+
+        <Select
+          label="Randevu Amacı"
+          value={purpose}
+          onChange={(v) => setPurpose(v as AppointmentPurpose)}
+          options={[
+            { value: 'ILAN_GOSTERIMI', label: 'Mülk Görme / Yerinde İnceleme' },
+            {
+              value: 'MULK_SATIS_YETKISI',
+              label: 'Mülkümü Listelemek İstiyorum',
+            },
+            { value: 'GENEL_DANISMANLIK', label: 'Genel Danışmanlık' },
           ]}
         />
 
@@ -404,6 +420,8 @@ export function AppointmentModal({
           label="Danışmana Notunuz (Opsiyonel)"
           multiline
           rows={2}
+          maxLength={250}
+          showCharCount
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
           placeholder="Örn: Hafta sonu ailemle görmek istiyorum..."

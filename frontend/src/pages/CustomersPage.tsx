@@ -1,16 +1,25 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ChevronLeft,
+  ChevronRight,
   Edit3,
+  ExternalLink,
   Eye,
   EyeOff,
   Mail,
+  MapPin,
   Phone,
   Plus,
   Search,
   ShieldCheck,
+  Sparkles,
+  Trash2,
 } from 'lucide-react';
+import { ApiError } from '../api/client';
 import {
   createCustomer,
+  deleteCustomer,
+  fetchCustomerMatches,
   fetchCustomers,
   updateCustomer,
 } from '../api/customers';
@@ -25,15 +34,21 @@ import {
   Tabs,
 } from '../components/core';
 import { PageContainer } from '../components/layout';
+import { formatPriceTL, getPropertyGallery } from '../lib/utils';
 import type {
   CustomerCategoryCounts,
+  CustomerDemand,
+  CustomerMatchItem,
   CustomerRecord,
   CustomerType,
+  PropertyRecord,
   UserSession,
 } from '../types';
 import {
   formatCustomerTypeLabel,
   formatDigitsOnly,
+  formatListingTypeLabel,
+  formatPropertyTypeLabel,
   formatTurkishPhone,
   normalizeTurkish,
   sanitizeNameInput,
@@ -43,15 +58,27 @@ import { customerSchema, zodErrorsToMap } from '../utils/validation';
 export interface CustomersPageProps {
   session: UserSession;
   globalSearchQuery: string;
+  onSelectProperty?: (property: PropertyRecord) => void;
   onNotify: (msg: string) => void;
 }
 
+const ALL_CUSTOMER_TYPES: CustomerType[] = [
+  'ALICI',
+  'SATICI',
+  'KIRALAYAN',
+  'KIRACI',
+];
+const PAGE_SIZE = 20;
+
 /**
- * Yan çekmecesiz (Drawer olmadan), ortalanmış Modal kullanan Müşteri Yönetimi sayfası.
+ * Ortalanmış Modal kullanan Müşteri Yönetimi sayfası.
+ * Çoklu müşteri tipi (BR-2.2), telefon tekilliği (BR-2.3), bağlı mülk korumalı silme (BR-2.4),
+ * Satıcı/Kiralayan zorunlu T.C. (BR-2.5), AI Müşteri-Ev Eşleştirme (FR-2.10) ve 20'li sayfalama (NFR-2.5).
  */
 export function CustomersPage({
   session,
   globalSearchQuery,
+  onSelectProperty,
   onNotify,
 }: CustomersPageProps) {
   const agencyId = session.agency?.id ?? 1;
@@ -66,8 +93,9 @@ export function CustomersPage({
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
   const [localSearch, setLocalSearch] = useState('');
   const [sortKey, setSortKey] = useState<string>('created_at:desc');
+  const [page, setPage] = useState(1);
 
-  // Modal
+  // Ekle / Düzenle Modalı
   const [modalOpen, setModalOpen] = useState(false);
   const [editingCustomer, setEditingCustomer] =
     useState<CustomerRecord | null>(null);
@@ -76,13 +104,36 @@ export function CustomersPage({
   const [mobilePhone, setMobilePhone] = useState('');
   const [email, setEmail] = useState('');
   const [tcNo, setTcNo] = useState('');
-  const [customerType, setCustomerType] = useState<CustomerType>('ALICI');
+  const [selectedTypes, setSelectedTypes] = useState<CustomerType[]>(['ALICI']);
   const [notes, setNotes] = useState('');
+
+  // Alıcı / Kiracı Talep Bilgileri (Modül 2 AI Eşleştirme)
+  const [demandPropType, setDemandPropType] = useState('');
+  const [demandMinBudget, setDemandMinBudget] = useState('');
+  const [demandMaxBudget, setDemandMaxBudget] = useState('');
+  const [demandCity, setDemandCity] = useState('');
+  const [demandDistrict, setDemandDistrict] = useState('');
+  const [demandRoomCount, setDemandRoomCount] = useState('');
+  const [demandExtraNotes, setDemandExtraNotes] = useState('');
+
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [duplicateTarget, setDuplicateTarget] = useState<{
+    id: number;
+    name: string;
+  } | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [revealedTcIds, setRevealedTcIds] = useState<Record<number, boolean>>(
     {},
   );
+
+  // AI Eşleştirme Modalı
+  const [matchModalCustomer, setMatchModalCustomer] =
+    useState<CustomerRecord | null>(null);
+  const [matchLoading, setMatchLoading] = useState(false);
+  const [matchItems, setMatchItems] = useState<CustomerMatchItem[]>([]);
+  const [matchError, setMatchError] = useState<string | null>(null);
 
   const loadCustomers = async () => {
     try {
@@ -126,6 +177,36 @@ export function CustomersPage({
     });
   }, [customers, globalSearchQuery, localSearch]);
 
+  useEffect(() => {
+    setPage(1);
+  }, [typeFilter, localSearch, globalSearchQuery, sortKey]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredList.length / PAGE_SIZE));
+  const paginatedList = useMemo(
+    () => filteredList.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
+    [filteredList, page],
+  );
+
+  const toggleType = (t: CustomerType) => {
+    setSelectedTypes((prev) => {
+      if (prev.includes(t)) {
+        if (prev.length === 1) return prev; // En az 1 tip zorunlu (BR-2.2)
+        return prev.filter((item) => item !== t);
+      }
+      return [...prev, t];
+    });
+  };
+
+  const resetDemand = (d?: CustomerDemand | null) => {
+    setDemandPropType(d?.property_type || '');
+    setDemandMinBudget(d?.min_budget ? String(d.min_budget) : '');
+    setDemandMaxBudget(d?.max_budget ? String(d.max_budget) : '');
+    setDemandCity(d?.city || '');
+    setDemandDistrict(d?.district || '');
+    setDemandRoomCount(d?.room_count || '');
+    setDemandExtraNotes(d?.extra_notes || '');
+  };
+
   const openNewCustomer = () => {
     setEditingCustomer(null);
     setFirstName('');
@@ -133,9 +214,12 @@ export function CustomersPage({
     setMobilePhone('');
     setEmail('');
     setTcNo('');
-    setCustomerType('ALICI');
+    setSelectedTypes(['ALICI']);
     setNotes('');
+    resetDemand(null);
     setErrors({});
+    setDuplicateTarget(null);
+    setConfirmDelete(false);
     setModalOpen(true);
   };
 
@@ -146,14 +230,70 @@ export function CustomersPage({
     setMobilePhone(c.mobile_phone);
     setEmail(c.email || '');
     setTcNo(c.tc_identity_no || '');
-    setCustomerType(c.customer_type);
+    const types =
+      c.customer_types && c.customer_types.length > 0
+        ? c.customer_types
+        : [c.customer_type];
+    setSelectedTypes(types);
     setNotes(c.notes || '');
+    resetDemand(c.demand);
     setErrors({});
+    setDuplicateTarget(null);
+    setConfirmDelete(false);
     setModalOpen(true);
   };
 
+  const openAiMatches = async (c: CustomerRecord) => {
+    setMatchModalCustomer(c);
+    setMatchItems([]);
+    setMatchError(null);
+    setMatchLoading(true);
+    try {
+      const res = await fetchCustomerMatches(c.id);
+      setMatchItems(res.matches);
+    } catch (err) {
+      setMatchError(
+        err instanceof Error ? err.message : 'Uygun mülkler getirilemedi.',
+      );
+    } finally {
+      setMatchLoading(false);
+    }
+  };
+
+  const isSeekerSelected = selectedTypes.some(
+    (t) => t === 'ALICI' || t === 'KIRACI',
+  );
+  const isOwnerSelected = selectedTypes.some(
+    (t) => t === 'SATICI' || t === 'KIRALAYAN',
+  );
+
   const handleSaveCustomer = async () => {
     setErrors({});
+    setDuplicateTarget(null);
+
+    const demandPayload: CustomerDemand | null = isSeekerSelected
+      ? {
+          property_type: demandPropType || null,
+          min_budget: demandMinBudget ? Number(demandMinBudget) : null,
+          max_budget: demandMaxBudget ? Number(demandMaxBudget) : null,
+          city: demandCity.trim() || null,
+          district: demandDistrict.trim() || null,
+          room_count: demandRoomCount || null,
+          extra_notes: demandExtraNotes.trim() || null,
+        }
+      : null;
+
+    if (
+      demandPayload?.min_budget &&
+      demandPayload?.max_budget &&
+      demandPayload.min_budget > demandPayload.max_budget
+    ) {
+      setErrors({
+        demand_budget: 'Minimum bütçe maksimum bütçeden büyük olamaz.',
+      });
+      return;
+    }
+
     const payload = {
       agency_id: agencyId,
       first_name: firstName.trim(),
@@ -161,7 +301,9 @@ export function CustomersPage({
       mobile_phone: mobilePhone.trim(),
       email: email.trim(),
       tc_identity_no: tcNo.trim(),
-      customer_type: customerType,
+      customer_type: selectedTypes[0] ?? 'ALICI',
+      customer_types: selectedTypes,
+      demand: demandPayload,
       notes: notes.trim(),
     };
 
@@ -183,11 +325,47 @@ export function CustomersPage({
       setModalOpen(false);
       await loadCustomers();
     } catch (err) {
-      onNotify(
-        err instanceof Error ? err.message : 'Müşteri kaydedilemedi.',
-      );
+      if (err instanceof ApiError) {
+        if (Object.keys(err.fieldErrors).length > 0) {
+          setErrors(err.fieldErrors);
+        }
+        const raw = err.rawDetail;
+        if (raw?.existing_customer_id) {
+          setDuplicateTarget({
+            id: Number(raw.existing_customer_id),
+            name: String(raw.existing_customer_name || 'Mevcut Müşteri'),
+          });
+        }
+        onNotify(err.message);
+      } else {
+        onNotify(
+          err instanceof Error ? err.message : 'Müşteri kaydedilemedi.',
+        );
+      }
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDeleteCustomer = async () => {
+    if (!editingCustomer) return;
+    if (!confirmDelete) {
+      setConfirmDelete(true);
+      return;
+    }
+    setDeleting(true);
+    try {
+      const res = await deleteCustomer(editingCustomer.id);
+      onNotify(res.message);
+      setModalOpen(false);
+      await loadCustomers();
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : 'Müşteri kaydı silinemedi.',
+      );
+      setConfirmDelete(false);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -262,146 +440,250 @@ export function CustomersPage({
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 310px), 1fr))',
+          gridTemplateColumns:
+            'repeat(auto-fill, minmax(min(100%, 310px), 1fr))',
           gap: '14px',
         }}
       >
-        {filteredList.map((c) => (
-          <Card key={c.id}>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'flex-start',
-                justifyContent: 'space-between',
-                gap: '12px',
-              }}
-            >
-              <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-                <Avatar name={c.full_name} size="md" />
-                <div>
-                  <div style={{ fontWeight: 800, fontSize: '15px' }}>
-                    {c.full_name}
-                  </div>
-                  <div style={{ marginTop: '3px' }}>
-                    <Badge variant="primary">
-                      {formatCustomerTypeLabel(c.customer_type)}
-                    </Badge>
-                  </div>
-                </div>
-              </div>
+        {paginatedList.map((c) => {
+          const types =
+            c.customer_types && c.customer_types.length > 0
+              ? c.customer_types
+              : [c.customer_type];
+          const canMatch = types.some((t) => t === 'ALICI' || t === 'KIRACI');
 
-              <Button
-                variant="outline"
-                size="sm"
-                pill
-                leftIcon={<Edit3 size={13} />}
-                onClick={() => openEditCustomer(c)}
+          return (
+            <Card key={c.id}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  justifyContent: 'space-between',
+                  gap: '10px',
+                  flexWrap: 'wrap',
+                }}
               >
-                Düzenle
-              </Button>
-            </div>
-
-            <div
-              style={{
-                marginTop: '12px',
-                paddingTop: '12px',
-                borderTop: '1px solid var(--color-border-subtle)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '6px',
-                fontSize: '12.5px',
-                color: 'var(--color-text-body)',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <Phone size={13} color="var(--color-primary)" />
-                <span>{c.mobile_phone}</span>
-              </div>
-              {c.email && (
-                <div
-                  style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
-                >
-                  <Mail size={13} color="var(--color-text-muted)" />
-                  <span>{c.email}</span>
-                </div>
-              )}
-              {c.tc_identity_no && (
                 <div
                   style={{
                     display: 'flex',
+                    gap: '12px',
                     alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: '8px',
+                    minWidth: 0,
+                    flex: '1 1 160px',
                   }}
                 >
+                  <Avatar name={c.full_name} size="md" />
+                  <div style={{ minWidth: 0 }}>
+                    <div
+                      style={{
+                        fontWeight: 800,
+                        fontSize: '15px',
+                        wordBreak: 'break-word',
+                      }}
+                    >
+                      {c.full_name}
+                    </div>
+                    <div
+                      style={{
+                        marginTop: '4px',
+                        display: 'flex',
+                        gap: '5px',
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      {types.map((t) => (
+                        <Badge key={t} variant="primary">
+                          {formatCustomerTypeLabel(t)}
+                        </Badge>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <Button
+                  variant="outline"
+                  size="sm"
+                  pill
+                  leftIcon={<Edit3 size={13} />}
+                  onClick={() => openEditCustomer(c)}
+                >
+                  Düzenle
+                </Button>
+              </div>
+
+              <div
+                style={{
+                  marginTop: '12px',
+                  paddingTop: '12px',
+                  borderTop: '1px solid var(--color-border-subtle)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '6px',
+                  fontSize: '12.5px',
+                  color: 'var(--color-text-body)',
+                }}
+              >
+                <div
+                  style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <Phone size={13} color="var(--color-primary)" />
+                  <span>{c.mobile_phone}</span>
+                </div>
+                {c.email && (
+                  <div
+                    style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+                  >
+                    <Mail size={13} color="var(--color-text-muted)" />
+                    <span style={{ wordBreak: 'break-all' }}>{c.email}</span>
+                  </div>
+                )}
+                {c.tc_identity_no && (
                   <div
                     style={{
                       display: 'flex',
                       alignItems: 'center',
-                      gap: '6px',
+                      justifyContent: 'space-between',
+                      gap: '8px',
                     }}
                   >
-                    <ShieldCheck size={13} color="var(--color-whatsapp)" />
-                    <span>
-                      T.C. Kimlik:{' '}
-                      {revealedTcIds[c.id]
-                        ? c.tc_identity_no
-                        : c.tc_identity_masked ||
-                          (c.tc_identity_no.length === 11
-                            ? `${c.tc_identity_no.slice(0, 3)}******${c.tc_identity_no.slice(-2)}`
-                            : c.tc_identity_no)}
-                    </span>
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                      }}
+                    >
+                      <ShieldCheck size={13} color="var(--color-whatsapp)" />
+                      <span>
+                        T.C. Kimlik:{' '}
+                        {revealedTcIds[c.id]
+                          ? c.tc_identity_no
+                          : c.tc_identity_masked ||
+                            (c.tc_identity_no.length === 11
+                              ? `${c.tc_identity_no.slice(0, 3)}******${c.tc_identity_no.slice(-2)}`
+                              : c.tc_identity_no)}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setRevealedTcIds((prev) => ({
+                          ...prev,
+                          [c.id]: !prev[c.id],
+                        }))
+                      }
+                      aria-label={
+                        revealedTcIds[c.id]
+                          ? 'T.C. Kimlik numarasını gizle'
+                          : 'T.C. Kimlik numarasını göster'
+                      }
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        border: 'none',
+                        background: 'transparent',
+                        padding: '2px 4px',
+                        cursor: 'pointer',
+                        color: 'var(--color-text-muted)',
+                        fontSize: '11.5px',
+                        fontWeight: 600,
+                      }}
+                    >
+                      {revealedTcIds[c.id] ? (
+                        <EyeOff size={13} />
+                      ) : (
+                        <Eye size={13} />
+                      )}
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setRevealedTcIds((prev) => ({
-                        ...prev,
-                        [c.id]: !prev[c.id],
-                      }))
-                    }
-                    aria-label={
-                      revealedTcIds[c.id]
-                        ? 'T.C. Kimlik numarasını gizle'
-                        : 'T.C. Kimlik numarasını göster'
-                    }
+                )}
+                {c.notes && (
+                  <div
                     style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                      border: 'none',
-                      background: 'transparent',
-                      padding: '2px 4px',
-                      cursor: 'pointer',
+                      fontSize: '12px',
                       color: 'var(--color-text-muted)',
-                      fontSize: '11.5px',
-                      fontWeight: 600,
+                      marginTop: '2px',
                     }}
                   >
-                    {revealedTcIds[c.id] ? (
-                      <EyeOff size={13} />
-                    ) : (
-                      <Eye size={13} />
-                    )}
-                  </button>
-                </div>
-              )}
-              {c.notes && (
-                <div
-                  style={{
-                    fontSize: '12px',
-                    color: 'var(--color-text-muted)',
-                    marginTop: '2px',
-                  }}
-                >
-                  Not: {c.notes}
-                </div>
-              )}
-            </div>
-          </Card>
-        ))}
+                    Not: {c.notes}
+                  </div>
+                )}
+
+                {canMatch && (
+                  <div style={{ marginTop: '6px' }}>
+                    <button
+                      type="button"
+                      onClick={() => void openAiMatches(c)}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        padding: '6px 12px',
+                        borderRadius: '999px',
+                        border: '1px solid rgba(124, 58, 237, 0.35)',
+                        backgroundColor: 'rgba(124, 58, 237, 0.08)',
+                        color: 'var(--color-ai-accent, #7c3aed)',
+                        fontSize: '12px',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <Sparkles size={13} />
+                      <span>AI Uygun Mülkleri Bul</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            </Card>
+          );
+        })}
       </div>
 
+      {totalPages > 1 && (
+        <div
+          style={{
+            marginTop: '18px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '10px',
+            flexWrap: 'wrap',
+          }}
+        >
+          <Button
+            variant="outline"
+            size="sm"
+            pill
+            disabled={page <= 1}
+            leftIcon={<ChevronLeft size={14} />}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+          >
+            Önceki
+          </Button>
+          <span
+            style={{
+              fontSize: '13px',
+              fontWeight: 700,
+              color: 'var(--color-text-body)',
+            }}
+          >
+            Sayfa {page} / {totalPages} ({filteredList.length} kayıt)
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            pill
+            disabled={page >= totalPages}
+            rightIcon={<ChevronRight size={14} />}
+            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+          >
+            Sonraki
+          </Button>
+        </div>
+      )}
+
+      {/* Müşteri Ekle / Düzenle Modalı */}
       <Modal
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}
@@ -410,80 +692,189 @@ export function CustomersPage({
         }
         size="md"
         footer={
-          <>
-            <Button
-              variant="outline"
-              pill
-              onClick={() => setModalOpen(false)}
-            >
-              Vazgeç
-            </Button>
-            <Button
-              variant="primary"
-              pill
-              disabled={saving}
-              onClick={() => void handleSaveCustomer()}
-            >
-              {saving ? 'Kaydediliyor...' : 'Kaydet'}
-            </Button>
-          </>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              width: '100%',
+              gap: '8px',
+              flexWrap: 'wrap',
+            }}
+          >
+            <div>
+              {editingCustomer && (
+                <Button
+                  variant={confirmDelete ? 'primary' : 'outline'}
+                  size="sm"
+                  pill
+                  disabled={deleting}
+                  leftIcon={<Trash2 size={14} />}
+                  onClick={() => void handleDeleteCustomer()}
+                >
+                  {deleting
+                    ? 'Siliniyor...'
+                    : confirmDelete
+                      ? 'Silmeyi Onayla'
+                      : 'Müşteriyi Sil'}
+                </Button>
+              )}
+            </div>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <Button
+                variant="outline"
+                pill
+                onClick={() => setModalOpen(false)}
+              >
+                Vazgeç
+              </Button>
+              <Button
+                variant="primary"
+                pill
+                disabled={saving}
+                onClick={() => void handleSaveCustomer()}
+              >
+                {saving ? 'Kaydediliyor...' : 'Kaydet'}
+              </Button>
+            </div>
+          </div>
         }
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: '13px' }}>
+          {duplicateTarget && (
+            <div
+              style={{
+                padding: '10px 12px',
+                borderRadius: '10px',
+                backgroundColor: 'var(--color-warning-bg)',
+                border: '1px solid var(--color-warning-border)',
+                color: 'var(--color-warning-text)',
+                fontSize: '12.5px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '8px',
+                flexWrap: 'wrap',
+              }}
+            >
+              <span>
+                Bu telefon numarası <strong>{duplicateTarget.name}</strong>{' '}
+                kaydında mevcut.
+              </span>
+              <Button
+                variant="outline"
+                size="xs"
+                pill
+                onClick={() => {
+                  const found = customers.find(
+                    (c) => c.id === duplicateTarget.id,
+                  );
+                  if (found) openEditCustomer(found);
+                }}
+              >
+                Mevcut Kaydı Aç
+              </Button>
+            </div>
+          )}
+
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))',
+              gridTemplateColumns:
+                'repeat(auto-fit, minmax(min(100%, 200px), 1fr))',
               gap: '12px',
             }}
           >
             <Input
               label="Ad"
               value={firstName}
+              maxLength={50}
               onChange={(e) => setFirstName(sanitizeNameInput(e.target.value))}
               error={errors.first_name}
             />
             <Input
               label="Soyad"
               value={lastName}
+              maxLength={50}
               onChange={(e) => setLastName(sanitizeNameInput(e.target.value))}
               error={errors.last_name}
             />
           </div>
 
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))',
-              gap: '12px',
-            }}
-          >
-            <Select
-              label="Müşteri Tipi"
-              value={customerType}
-              onChange={(v) => setCustomerType(v as CustomerType)}
-              options={[
-                { value: 'ALICI', label: 'Alıcı' },
-                { value: 'SATICI', label: 'Satıcı (Mülk Sahibi)' },
-                { value: 'KIRALAYAN', label: 'Kiralık Mülk Sahibi' },
-                { value: 'KIRACI', label: 'Kiracı Adayı' },
-              ]}
-            />
-            <Input
-              label="T.C. Kimlik Numarası (11 Hane)"
-              value={tcNo}
-              onChange={(e) => setTcNo(formatDigitsOnly(e.target.value, 11))}
-              error={errors.tc_identity_no}
-            />
+          {/* BR-2.2 Çoklu Müşteri Tipi Seçimi */}
+          <div>
+            <div
+              style={{
+                fontSize: '12.5px',
+                fontWeight: 600,
+                color: 'var(--color-text-body)',
+                marginBottom: '6px',
+              }}
+            >
+              Müşteri Tipi (Birden fazla seçebilirsiniz)
+            </div>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              {ALL_CUSTOMER_TYPES.map((t) => {
+                const active = selectedTypes.includes(t);
+                return (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => toggleType(t)}
+                    style={{
+                      padding: '6px 12px',
+                      borderRadius: '999px',
+                      border: active
+                        ? '1.5px solid var(--color-primary)'
+                        : '1px solid var(--color-border-default)',
+                      backgroundColor: active
+                        ? 'var(--color-primary-soft)'
+                        : 'var(--color-bg-surface)',
+                      color: active
+                        ? 'var(--color-primary)'
+                        : 'var(--color-text-body)',
+                      fontSize: '12.5px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {formatCustomerTypeLabel(t)}
+                  </button>
+                );
+              })}
+            </div>
+            {errors.customer_type && (
+              <span
+                style={{
+                  fontSize: '11.5px',
+                  color: 'var(--color-danger-text)',
+                  display: 'block',
+                  marginTop: '4px',
+                }}
+              >
+                {errors.customer_type}
+              </span>
+            )}
           </div>
 
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))',
+              gridTemplateColumns:
+                'repeat(auto-fit, minmax(min(100%, 200px), 1fr))',
               gap: '12px',
             }}
           >
+            <Input
+              label={
+                isOwnerSelected
+                  ? 'T.C. Kimlik Numarası (11 Hane — Zorunlu *)'
+                  : 'T.C. Kimlik Numarası (11 Hane — Opsiyonel)'
+              }
+              value={tcNo}
+              onChange={(e) => setTcNo(formatDigitsOnly(e.target.value, 11))}
+              error={errors.tc_identity_no}
+            />
             <Input
               label="Cep Telefonu"
               value={mobilePhone}
@@ -492,22 +883,327 @@ export function CustomersPage({
               }
               error={errors.mobile_phone}
             />
-            <Input
-              label="E-Posta Adresi"
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              error={errors.email}
-            />
           </div>
+
+          <Input
+            label="E-Posta Adresi"
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            error={errors.email}
+          />
+
+          {/* FR-2.9: Alıcı / Kiracı Talep Bilgileri (AI Eşleştirme için) */}
+          {isSeekerSelected && (
+            <div
+              style={{
+                padding: '12px',
+                borderRadius: '12px',
+                backgroundColor: 'var(--color-bg-surface-alt)',
+                border: '1px solid var(--color-border-subtle)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '10px',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  fontSize: '12.5px',
+                  fontWeight: 700,
+                  color: 'var(--color-ai-accent, #7c3aed)',
+                }}
+              >
+                <Sparkles size={14} />
+                <span>Arama Talebi (AI Mülk Eşleştirme Kriterleri)</span>
+              </div>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns:
+                    'repeat(auto-fit, minmax(min(100%, 140px), 1fr))',
+                  gap: '10px',
+                }}
+              >
+                <Select
+                  label="Mülk Türü"
+                  value={demandPropType}
+                  onChange={setDemandPropType}
+                  options={[
+                    { value: '', label: 'Fark Etmez' },
+                    { value: 'DAIRE', label: 'Daire' },
+                    { value: 'MUSTAKIL', label: 'Müstakil Ev' },
+                    { value: 'VILLA', label: 'Villa' },
+                    { value: 'ISYERI', label: 'İşyeri' },
+                    { value: 'ARSA', label: 'Arsa' },
+                  ]}
+                />
+                <Select
+                  label="Oda Sayısı"
+                  value={demandRoomCount}
+                  onChange={setDemandRoomCount}
+                  options={[
+                    { value: '', label: 'Fark Etmez' },
+                    { value: '1+0', label: '1+0' },
+                    { value: '1+1', label: '1+1' },
+                    { value: '2+1', label: '2+1' },
+                    { value: '3+1', label: '3+1' },
+                    { value: '4+1', label: '4+1' },
+                    { value: '5+1', label: '5+1' },
+                  ]}
+                />
+                <Input
+                  label="Min Bütçe (TL)"
+                  value={demandMinBudget}
+                  onChange={(e) =>
+                    setDemandMinBudget(formatDigitsOnly(e.target.value, 11))
+                  }
+                  placeholder="Örn: 2500000"
+                />
+                <Input
+                  label="Maks Bütçe (TL)"
+                  value={demandMaxBudget}
+                  onChange={(e) =>
+                    setDemandMaxBudget(formatDigitsOnly(e.target.value, 11))
+                  }
+                  placeholder="Örn: 5000000"
+                  error={errors.demand_budget}
+                />
+                <Input
+                  label="Tercih İl"
+                  value={demandCity}
+                  onChange={(e) => setDemandCity(e.target.value)}
+                  placeholder="Örn: Ankara"
+                />
+                <Input
+                  label="Tercih İlçe"
+                  value={demandDistrict}
+                  onChange={(e) => setDemandDistrict(e.target.value)}
+                  placeholder="Örn: Çankaya"
+                />
+              </div>
+              <Input
+                label="Ek İstekler (AI Semantik Eşleştirme)"
+                value={demandExtraNotes}
+                maxLength={300}
+                showCharCount
+                onChange={(e) => setDemandExtraNotes(e.target.value)}
+                placeholder="Örn: Metroya yakın, asansörlü, güney cephe"
+              />
+            </div>
+          )}
 
           <Input
             label="Danışman Notu"
             multiline
             rows={2}
+            maxLength={500}
+            showCharCount
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
+            error={errors.notes}
           />
+        </div>
+      </Modal>
+
+      {/* AI Müşteri-Ev Eşleştirme Sonuçları Modalı (FR-2.10 / UC-2.3) */}
+      <Modal
+        isOpen={Boolean(matchModalCustomer)}
+        onClose={() => setMatchModalCustomer(null)}
+        title={
+          matchModalCustomer
+            ? `AI Uygun Mülk Önerileri — ${matchModalCustomer.full_name}`
+            : 'AI Uygun Mülk Önerileri'
+        }
+        size="lg"
+        footer={
+          <Button
+            variant="outline"
+            pill
+            onClick={() => setMatchModalCustomer(null)}
+          >
+            Kapat
+          </Button>
+        }
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          {matchLoading && (
+            <div
+              style={{
+                padding: '24px',
+                textAlign: 'center',
+                color: 'var(--color-text-muted)',
+                fontSize: '13.5px',
+              }}
+            >
+              Ofis portföyünüz yapay zekâ ile analiz ediliyor...
+            </div>
+          )}
+
+          {matchError && (
+            <div
+              style={{
+                padding: '12px',
+                borderRadius: '10px',
+                backgroundColor: 'var(--color-danger-bg)',
+                color: 'var(--color-danger-text)',
+                fontSize: '13px',
+                fontWeight: 600,
+              }}
+            >
+              {matchError}
+            </div>
+          )}
+
+          {!matchLoading && !matchError && matchItems.length === 0 && (
+            <div
+              style={{
+                padding: '20px',
+                textAlign: 'center',
+                color: 'var(--color-text-muted)',
+                fontSize: '13.5px',
+              }}
+            >
+              Ofis portföyünüzde bu müşterinin kriterlerine uygun aktif ilan
+              bulunamadı.
+            </div>
+          )}
+
+          {!matchLoading &&
+            matchItems.map((m) => {
+              const p = m.property;
+              const thumb = getPropertyGallery(p)[0];
+              return (
+                <Card
+                  key={p.id}
+                  padding="sm"
+                  style={{ cursor: onSelectProperty ? 'pointer' : 'default' }}
+                  onClick={() => {
+                    if (onSelectProperty) {
+                      setMatchModalCustomer(null);
+                      onSelectProperty(p);
+                    }
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      gap: '12px',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <img
+                      src={thumb}
+                      alt={p.title}
+                      style={{
+                        width: '92px',
+                        height: '72px',
+                        borderRadius: '10px',
+                        objectFit: 'cover',
+                        flexShrink: 0,
+                      }}
+                    />
+                    <div style={{ flex: '1 1 200px', minWidth: 0 }}>
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '8px',
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontWeight: 800,
+                            fontSize: '15px',
+                            color: 'var(--color-primary)',
+                          }}
+                        >
+                          {formatPriceTL(p.price)}
+                        </span>
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            padding: '3px 9px',
+                            borderRadius: '999px',
+                            backgroundColor: 'rgba(124, 58, 237, 0.12)',
+                            color: 'var(--color-ai-accent, #7c3aed)',
+                            fontSize: '11.5px',
+                            fontWeight: 800,
+                          }}
+                        >
+                          <Sparkles size={11} />%{m.score} Uyum
+                        </span>
+                      </div>
+                      <div
+                        style={{
+                          fontWeight: 700,
+                          fontSize: '13.5px',
+                          marginTop: '3px',
+                        }}
+                      >
+                        {p.title}
+                      </div>
+                      <div
+                        style={{
+                          fontSize: '12px',
+                          color: 'var(--color-text-muted)',
+                          marginTop: '3px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '8px',
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '3px',
+                          }}
+                        >
+                          <MapPin size={12} color="var(--color-primary)" />
+                          {p.district} / {p.city}
+                        </span>
+                        <span>
+                          {formatListingTypeLabel(p.listing_type)}{' '}
+                          {formatPropertyTypeLabel(p.property_type)} •{' '}
+                          {p.room_count} • {p.gross_sqm} m²
+                        </span>
+                      </div>
+                      {m.reasons.length > 0 && (
+                        <div
+                          style={{
+                            display: 'flex',
+                            gap: '5px',
+                            flexWrap: 'wrap',
+                            marginTop: '6px',
+                          }}
+                        >
+                          {m.reasons.map((r) => (
+                            <Badge key={r} variant="neutral">
+                              {r}
+                            </Badge>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    {onSelectProperty && (
+                      <ExternalLink
+                        size={16}
+                        color="var(--color-text-muted)"
+                      />
+                    )}
+                  </div>
+                </Card>
+              );
+            })}
         </div>
       </Modal>
     </PageContainer>

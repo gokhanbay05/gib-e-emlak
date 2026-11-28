@@ -26,6 +26,8 @@ class Customer(Base):
         Boolean, default=False, nullable=False
     )
     customer_type: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    customer_types: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    demand_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     source: Mapped[str] = mapped_column(String(24), default="MANUEL", nullable=False)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(

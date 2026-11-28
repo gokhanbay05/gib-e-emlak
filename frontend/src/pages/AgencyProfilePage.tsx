@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   ExternalLink,
+  ImagePlus,
   KeyRound,
   Lock,
   Plus,
@@ -11,10 +12,14 @@ import {
   Users,
 } from 'lucide-react';
 import {
+  approveAgencyTtbs,
   createAgencyAdvisorAccount,
   fetchAgencyById,
+  fetchPendingTtbsAgencies,
   updateAgencyById,
+  uploadAgencyLogo,
 } from '../api/agencies';
+import { ApiError } from '../api/client';
 import {
   Avatar,
   Badge,
@@ -37,6 +42,7 @@ import {
   formatTurkishPhone,
   sanitizeNameInput,
 } from '../utils/formatters';
+import { agencyProfileSchema, zodErrorsToMap } from '../utils/validation';
 
 export interface AgencyProfilePageProps {
   session: UserSession;
@@ -78,8 +84,14 @@ export function AgencyProfilePage({
   const [neighborhood, setNeighborhood] = useState('Kızılırmak Mah.');
   const [address, setAddress] = useState('');
   const [logoUrl, setLogoUrl] = useState('');
+  const [logoUploading, setLogoUploading] = useState(false);
   const [description, setDescription] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const logoFileRef = useRef<HTMLInputElement | null>(null);
+  const [pendingAgencies, setPendingAgencies] = useState<AgencyRecord[]>([]);
+  const [approvingId, setApprovingId] = useState<number | null>(null);
+  const isSystemAdmin = agencyId === 1;
 
   // Yeni Danışman Ekleme Modalı
   const [advisorModalOpen, setAdvisorModalOpen] = useState(false);
@@ -114,7 +126,27 @@ export function AgencyProfilePage({
     const list = getAdvisorsForAgency(agencyId);
     setAdvisors(list);
     if (list[0]) setActingAdvisorId(list[0].id);
+    if (agencyId === 1) {
+      void fetchPendingTtbsAgencies()
+        .then((res) => setPendingAgencies(res.agencies))
+        .catch(() => {});
+    }
   }, [agencyId]);
+
+  const handleApprovePendingAgency = async (targetId: number) => {
+    setApprovingId(targetId);
+    try {
+      const res = await approveAgencyTtbs(targetId);
+      setPendingAgencies((prev) => prev.filter((a) => a.id !== targetId));
+      onNotify(res.message);
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : 'Ofis manuel olarak onaylanamadı.',
+      );
+    } finally {
+      setApprovingId(null);
+    }
+  };
 
   const actingAdvisor =
     advisors.find((a) => a.id === actingAdvisorId) ?? advisors[0];
@@ -139,11 +171,61 @@ export function AgencyProfilePage({
     );
   };
 
+  const handleLogoFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !hasOfficeManagePermission) return;
+
+    if (!['image/png', 'image/jpeg', 'image/jpg'].includes(file.type)) {
+      onNotify('Ofis logosu yalnızca PNG veya JPG formatında olabilir.');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      const mb = (file.size / (1024 * 1024)).toFixed(2);
+      onNotify(`Ofis logosu en fazla 2 MB olabilir (Seçilen: ${mb} MB).`);
+      return;
+    }
+
+    setLogoUploading(true);
+    try {
+      const res = await uploadAgencyLogo(file, false);
+      setLogoUrl(res.url);
+      onNotify('Yeni ofis logosu yüklendi. Kaydet butonuna basarak uygulayın.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Logo yüklenemedi.');
+    } finally {
+      setLogoUploading(false);
+    }
+  };
+
   const handleSaveAgency = async () => {
     if (!hasOfficeManagePermission) {
       onNotify('Bu işlem için Ofis Yönetim Yetkisine sahip olmalısınız.');
       return;
     }
+    setFieldErrors({});
+    const parsed = agencyProfileSchema.safeParse({
+      name,
+      authorized_person: authPerson,
+      city,
+      district,
+      neighborhood,
+      address,
+      phone,
+      mobile_phone: mobilePhone,
+      fax,
+      tax_number: taxNumber,
+      description,
+    });
+    if (!parsed.success) {
+      const errs = zodErrorsToMap(parsed.error);
+      setFieldErrors(errs);
+      onNotify(Object.values(errs)[0] || 'Lütfen form alanlarını kontrol ediniz.');
+      return;
+    }
+
     setSaving(true);
     try {
       const res = await updateAgencyById(agencyId, {
@@ -164,6 +246,9 @@ export function AgencyProfilePage({
       setAgency(res.agency);
       onNotify('Emlak ofisi ve yazıcı antet bilgileri güncellendi.');
     } catch (err) {
+      if (err instanceof ApiError && Object.keys(err.fieldErrors).length > 0) {
+        setFieldErrors(err.fieldErrors);
+      }
       onNotify(
         err instanceof Error ? err.message : 'Ofis bilgileri kaydedilemedi.',
       );
@@ -239,6 +324,85 @@ export function AgencyProfilePage({
         </>
       }
     >
+      {(agency?.ttbs_status === 'PENDING_APPROVAL' ||
+        agency?.is_ttbs_verified === false) && (
+        <Card
+          padding="sm"
+          style={{
+            marginBottom: '16px',
+            backgroundColor: 'var(--color-warning-bg)',
+            borderColor: 'var(--color-warning-border)',
+            color: 'var(--color-warning-text)',
+            fontSize: '13px',
+            fontWeight: 600,
+          }}
+        >
+          BR-1.3: Yetki belgeniz <strong>Onay Bekliyor</strong> durumundadır.
+          Sistem yöneticisi manuel onay verdikten sonra ilan yayınlayabilirsiniz.
+        </Card>
+      )}
+
+      {isSystemAdmin && pendingAgencies.length > 0 && (
+        <Card
+          padding="md"
+          style={{
+            marginBottom: '16px',
+            borderColor: 'var(--color-warning-border)',
+          }}
+        >
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px',
+              marginBottom: '10px',
+              flexWrap: 'wrap',
+            }}
+          >
+            <span style={{ fontWeight: 800, fontSize: '15px' }}>
+              Yönetici Manuel TTBS Onayı Bekleyen Ofisler (BR-1.3)
+            </span>
+            <Badge variant="warning">{pendingAgencies.length} Bekleyen</Badge>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            {pendingAgencies.map((pa) => (
+              <div
+                key={pa.id}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '10px',
+                  flexWrap: 'wrap',
+                  padding: '10px 12px',
+                  borderRadius: '10px',
+                  backgroundColor: 'var(--color-bg-surface-alt)',
+                }}
+              >
+                <div style={{ fontSize: '13px' }}>
+                  <strong>{pa.name}</strong> · Yetkili: {pa.authorized_person} ·
+                  TTBS: <strong>{pa.ttbs_document_no}</strong> ({pa.district}/
+                  {pa.city})
+                </div>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  pill
+                  disabled={approvingId === pa.id}
+                  leftIcon={<CheckCircle2 size={14} />}
+                  onClick={() => void handleApprovePendingAgency(pa.id)}
+                >
+                  {approvingId === pa.id
+                    ? 'Onaylanıyor...'
+                    : 'Belgeyi Manuel Onayla'}
+                </Button>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
       {!hasOfficeManagePermission && (
         <Card
           padding="sm"
@@ -414,13 +578,19 @@ export function AgencyProfilePage({
                 <Input
                   label="İşletme Resmi Ünvanı"
                   value={name}
+                  maxLength={100}
+                  showCharCount
                   disabled={!hasOfficeManagePermission}
+                  error={fieldErrors.name}
                   onChange={(e) => setName(e.target.value)}
                 />
                 <Input
                   label="Sorumlu Yetkili Kişi"
                   value={authPerson}
+                  maxLength={100}
+                  showCharCount
                   disabled={!hasOfficeManagePermission}
+                  error={fieldErrors.authorized_person}
                   onChange={(e) =>
                     setAuthPerson(sanitizeNameInput(e.target.value))
                   }
@@ -429,12 +599,14 @@ export function AgencyProfilePage({
                   label="Ofis Sabit Telefonu"
                   value={phone}
                   disabled={!hasOfficeManagePermission}
+                  error={fieldErrors.phone}
                   onChange={(e) => setPhone(formatTurkishPhone(e.target.value))}
                 />
                 <Input
                   label="Kurumsal Cep Telefonu"
                   value={mobilePhone}
                   disabled={!hasOfficeManagePermission}
+                  error={fieldErrors.mobile_phone}
                   onChange={(e) =>
                     setMobilePhone(formatTurkishPhone(e.target.value))
                   }
@@ -459,19 +631,40 @@ export function AgencyProfilePage({
                   disabled={!hasOfficeManagePermission}
                   onChange={(e) => setNeighborhood(e.target.value)}
                 />
-                <Input
-                  label="Kurumsal Logo URL"
-                  value={logoUrl}
-                  disabled={!hasOfficeManagePermission}
-                  onChange={(e) => setLogoUrl(e.target.value)}
-                />
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                  <span style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--color-text-body)' }}>
+                    Ofis Logosu (PNG/JPG, maks 2 MB)
+                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <input
+                      ref={logoFileRef}
+                      type="file"
+                      accept="image/png,image/jpeg"
+                      style={{ display: 'none' }}
+                      onChange={(e) => void handleLogoFileChange(e)}
+                    />
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      pill
+                      disabled={!hasOfficeManagePermission || logoUploading}
+                      leftIcon={<ImagePlus size={14} />}
+                      onClick={() => logoFileRef.current?.click()}
+                    >
+                      {logoUploading ? 'Yükleniyor...' : 'Dosyadan Logo Yükle'}
+                    </Button>
+                  </div>
+                </div>
               </div>
 
               <div style={{ marginTop: '14px' }}>
                 <Input
                   label="Açık Adres"
                   value={address}
+                  maxLength={300}
+                  showCharCount
                   disabled={!hasOfficeManagePermission}
+                  error={fieldErrors.address}
                   onChange={(e) => setAddress(e.target.value)}
                 />
               </div>
@@ -482,7 +675,10 @@ export function AgencyProfilePage({
                   multiline
                   rows={2}
                   value={description}
+                  maxLength={500}
+                  showCharCount
                   disabled={!hasOfficeManagePermission}
+                  error={fieldErrors.description}
                   onChange={(e) => setDescription(e.target.value)}
                 />
               </div>

@@ -45,6 +45,7 @@ import {
   formatAppointmentStatusLabel,
   formatDateTimeTR,
   formatListingTypeLabel,
+  formatPropertyStatusLabel,
   formatPropertyTypeLabel,
   formatTurkishPhone,
   sanitizeNameInput,
@@ -109,7 +110,7 @@ export function ProfilePage({
     useState<CalendarAppointmentRecord | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [appointmentStatusFilter, setAppointmentStatusFilter] = useState<
-    'ALL' | 'AKTIF' | 'TAMAMLANDI' | 'IPTAL_EDILDI'
+    'ALL' | 'ONAY_BEKLIYOR' | 'AKTIF' | 'TAMAMLANDI' | 'IPTAL_EDILDI' | 'DUSTU'
   >('ALL');
 
   useEffect(() => {
@@ -379,17 +380,43 @@ export function ProfilePage({
               </div>
             </Card>
           ) : (
-            favorites.map((fav) =>
-              fav.property ? (
-                <PropertyHorizontalCard
+            favorites.map((fav) => {
+              if (!fav.property) return null;
+              const isUnavailable = fav.property.status !== 'AKTIF';
+              return (
+                <div
                   key={fav.id}
-                  property={fav.property}
-                  isFavorited
-                  onSelect={onSelectProperty}
-                  onToggleFavorite={(id) => void handleRemoveFavorite(id)}
-                />
-              ) : null,
-            )
+                  style={{
+                    position: 'relative',
+                    opacity: isUnavailable ? 0.62 : 1,
+                    filter: isUnavailable ? 'grayscale(45%)' : 'none',
+                  }}
+                >
+                  {isUnavailable && (
+                    <div
+                      style={{
+                        marginBottom: '6px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <Badge variant="danger">
+                        Artık Yayında Değil (
+                        {formatPropertyStatusLabel(fav.property.status)})
+                      </Badge>
+                    </div>
+                  )}
+                  <PropertyHorizontalCard
+                    property={fav.property}
+                    isFavorited
+                    onSelect={onSelectProperty}
+                    onToggleFavorite={(id) => void handleRemoveFavorite(id)}
+                  />
+                </div>
+              );
+            })
           )}
         </div>
       )}
@@ -403,25 +430,47 @@ export function ProfilePage({
               value={appointmentStatusFilter}
               onChange={(v) =>
                 setAppointmentStatusFilter(
-                  v as 'ALL' | 'AKTIF' | 'TAMAMLANDI' | 'IPTAL_EDILDI',
+                  v as
+                    | 'ALL'
+                    | 'ONAY_BEKLIYOR'
+                    | 'AKTIF'
+                    | 'TAMAMLANDI'
+                    | 'IPTAL_EDILDI'
+                    | 'DUSTU',
                 )
               }
               items={[
                 { value: 'ALL', label: 'Tümü', count: appointments.length },
                 {
+                  value: 'ONAY_BEKLIYOR',
+                  label: 'Onay Bekliyor',
+                  count: appointments.filter(
+                    (a) => a.status === 'ONAY_BEKLIYOR',
+                  ).length,
+                },
+                {
                   value: 'AKTIF',
-                  label: 'Aktif',
-                  count: appointments.filter((a) => a.status === 'AKTIF').length,
+                  label: 'Onaylandı',
+                  count: appointments.filter((a) => a.status === 'AKTIF')
+                    .length,
                 },
                 {
                   value: 'TAMAMLANDI',
                   label: 'Tamamlandı',
-                  count: appointments.filter((a) => a.status === 'TAMAMLANDI').length,
+                  count: appointments.filter((a) => a.status === 'TAMAMLANDI')
+                    .length,
                 },
                 {
                   value: 'IPTAL_EDILDI',
                   label: 'İptal',
-                  count: appointments.filter((a) => a.status === 'IPTAL_EDILDI').length,
+                  count: appointments.filter((a) => a.status === 'IPTAL_EDILDI')
+                    .length,
+                },
+                {
+                  value: 'DUSTU',
+                  label: 'Düştü',
+                  count: appointments.filter((a) => a.status === 'DUSTU')
+                    .length,
                 },
               ]}
             />
@@ -465,9 +514,12 @@ export function ProfilePage({
                         variant={
                           appt.status === 'AKTIF'
                             ? 'success'
-                            : appt.status === 'IPTAL_EDILDI'
-                              ? 'danger'
-                              : 'neutral'
+                            : appt.status === 'ONAY_BEKLIYOR'
+                              ? 'warning'
+                              : appt.status === 'IPTAL_EDILDI' ||
+                                  appt.status === 'DUSTU'
+                                ? 'danger'
+                                : 'neutral'
                         }
                         style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
                       >
@@ -487,17 +539,6 @@ export function ProfilePage({
                       Tarih & Saat: <strong>{formatDateTimeTR(appt.start_time)}</strong>{' '}
                       • Ofis: {appt.agency_name}
                     </div>
-                    {appt.meeting_notes && (
-                      <div
-                        style={{
-                          fontSize: '12.5px',
-                          color: 'var(--color-text-body)',
-                          marginTop: '4px',
-                        }}
-                      >
-                        Not: {appt.meeting_notes}
-                      </div>
-                    )}
                   </div>
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
@@ -513,19 +554,46 @@ export function ProfilePage({
                       </Button>
                     )}
 
-                    {appt.status === 'AKTIF' && (
-                      <Button
-                        variant="danger"
-                        size="sm"
-                        pill
-                        leftIcon={<Trash2 size={14} />}
-                        onClick={() => {
-                          setCancelTarget(appt);
-                          setCancelReason('');
+                    {(appt.status === 'AKTIF' ||
+                      appt.status === 'ONAY_BEKLIYOR') && (
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          alignItems: 'flex-end',
+                          gap: '3px',
                         }}
                       >
-                        Randevuyu İptal Et
-                      </Button>
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          pill
+                          disabled={!appt.can_cancel}
+                          title={
+                            appt.can_cancel
+                              ? 'Randevuyu iptal et'
+                              : 'Randevuya 6 saatten az kaldığı için iptal edilemez'
+                          }
+                          leftIcon={<Trash2 size={14} />}
+                          onClick={() => {
+                            if (!appt.can_cancel) return;
+                            setCancelTarget(appt);
+                            setCancelReason('');
+                          }}
+                        >
+                          Randevuyu İptal Et
+                        </Button>
+                        {!appt.can_cancel && (
+                          <span
+                            style={{
+                              fontSize: '11px',
+                              color: 'var(--color-text-muted)',
+                            }}
+                          >
+                            6 saatten az kaldığı için iptal edilemez
+                          </span>
+                        )}
+                      </div>
                     )}
                   </div>
                 </div>

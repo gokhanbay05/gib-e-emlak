@@ -52,6 +52,8 @@ export class ApiError extends Error {
   }
 }
 
+const REQUEST_TIMEOUT_MS = 15000;
+
 export async function apiRequest<T>(
   url: string,
   options?: RequestInit,
@@ -62,7 +64,32 @@ export async function apiRequest<T>(
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  const response = await fetch(url, { ...options, headers });
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...options,
+      headers,
+      signal: options?.signal ?? controller.signal,
+    });
+  } catch (err) {
+    window.clearTimeout(timeoutId);
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new ApiError(
+        'Sunucu yanıt vermedi (15 sn zaman aşımı). Lütfen bağlantınızı kontrol edip tekrar deneyin.',
+        408,
+      );
+    }
+    throw new ApiError(
+      'Sunucuya bağlanılamadı. Lütfen internet bağlantınızı kontrol edip tekrar deneyin.',
+      0,
+    );
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+
   const payload = (await response.json().catch(() => null)) as unknown;
 
   if (!response.ok) {

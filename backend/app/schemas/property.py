@@ -31,6 +31,8 @@ class PropertyCreateRequest(BaseModel):
     usage_status: str | None = "Boş / Hemen Teslim"
     features: list[str] | None = None
     advisor_name: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
 
 
 class PropertyUpdateRequest(BaseModel):
@@ -63,6 +65,8 @@ class PropertyUpdateRequest(BaseModel):
     usage_status: str | None = "Boş / Hemen Teslim"
     features: list[str] | None = None
     advisor_name: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
 
 
 class PropertyStatusUpdateRequest(BaseModel):

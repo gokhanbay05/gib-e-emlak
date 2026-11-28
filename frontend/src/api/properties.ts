@@ -61,6 +61,8 @@ export interface PropertyUpsertPayload {
   usage_status?: string;
   features?: string[];
   advisor_name?: string;
+  latitude?: number | null;
+  longitude?: number | null;
 }
 
 export function fetchProperties(
@@ -226,6 +228,12 @@ export function buildPropertyPrintSheetUrl(
   return `/api/properties/${propertyId}/print-sheet?${qs.toString()}`;
 }
 
+export interface AiCriterionChip {
+  key: string;
+  label: string;
+  value: string;
+}
+
 export interface AiRecommendationItem {
   property: PropertyRecord;
   score: number;
@@ -233,16 +241,23 @@ export interface AiRecommendationItem {
   highlights: string[];
 }
 
-export function fetchAiPropertyRecommendations(prompt: string): Promise<{
+export function fetchAiPropertyRecommendations(
+  prompt: string,
+  excludedKeys: string[] = [],
+): Promise<{
   engine: string;
+  extracted_criteria?: AiCriterionChip[];
+  is_exact_match?: boolean;
   recommendations: AiRecommendationItem[];
 }> {
   return apiRequest<{
     engine: string;
+    extracted_criteria?: AiCriterionChip[];
+    is_exact_match?: boolean;
     recommendations: AiRecommendationItem[];
   }>('/api/properties/ai-recommend', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ prompt }),
+    body: JSON.stringify({ prompt, excluded_keys: excludedKeys }),
   });
 }

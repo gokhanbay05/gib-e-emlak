@@ -16,6 +16,10 @@ class RegisterRequest(BaseModel):
     role: str = Field(..., description="AGENT veya CUSTOMER")
 
     ttbs_document_no: str | None = Field(default=None)
+    ttbs_service_unavailable: bool = Field(
+        default=False,
+        description="BR-1.3: Doğrulama servisine ulaşılamadığında Onay Bekliyor olarak kaydeder",
+    )
     office_phone: str | None = Field(default=None)
     agency_name: str | None = Field(default=None)
     logo_url: str | None = Field(default=None)

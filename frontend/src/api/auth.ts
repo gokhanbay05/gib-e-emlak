@@ -10,6 +10,7 @@ export interface RegisterPayload {
   role: 'AGENT' | 'CUSTOMER';
   kvkk_accepted: boolean;
   ttbs_document_no?: string | null;
+  ttbs_service_unavailable?: boolean;
   office_phone?: string | null;
   agency_name?: string | null;
   logo_url?: string | null;

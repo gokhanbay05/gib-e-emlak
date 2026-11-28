@@ -10,7 +10,8 @@ import {
   ShieldCheck,
   Square,
 } from 'lucide-react';
-import { fetchCustomers } from '../api/customers';
+import { ApiError } from '../api/client';
+import { createCustomer, fetchCustomers } from '../api/customers';
 import {
   fetchDistricts,
   fetchNeighborhoods,
@@ -54,9 +55,15 @@ import {
   formatHeatingTypeLabel,
   formatListingTypeLabel,
   formatPropertyTypeLabel,
+  formatTurkishPhone,
   normalizeTurkish,
+  sanitizeNameInput,
 } from '../utils/formatters';
-import { propertySchema, zodErrorsToMap } from '../utils/validation';
+import {
+  propertySchema,
+  quickCustomerSchema,
+  zodErrorsToMap,
+} from '../utils/validation';
 
 export interface PropertiesPageProps {
   session: UserSession;
@@ -102,6 +109,7 @@ export function PropertiesPage({
   const [properties, setProperties] = useState<PropertyRecord[]>([]);
   const [counts, setCounts] = useState<PropertyCounts>({
     ALL: 0,
+    TASLAK: 0,
     AKTIF: 0,
     SATILDI: 0,
     KIRALANDI: 0,
@@ -150,8 +158,20 @@ export function PropertiesPage({
   const [status, setStatus] = useState<PropertyStatus>('AKTIF');
   const [imageUrl, setImageUrl] = useState('');
   const [extraImagesText, setExtraImagesText] = useState('');
+  const [latitude, setLatitude] = useState('');
+  const [longitude, setLongitude] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+
+  // FR-3.3: İlan formundan çıkmadan Hızlı Müşteri Ekleme alt modalı
+  const [quickCustOpen, setQuickCustOpen] = useState(false);
+  const [qcFirstName, setQcFirstName] = useState('');
+  const [qcLastName, setQcLastName] = useState('');
+  const [qcPhone, setQcPhone] = useState('');
+  const [qcTc, setQcTc] = useState('');
+  const [qcEmail, setQcEmail] = useState('');
+  const [qcErrors, setQcErrors] = useState<Record<string, string>>({});
+  const [qcSaving, setQcSaving] = useState(false);
 
   const [provinces, setProvinces] = useState<LocationOption[]>([]);
   const [districts, setDistricts] = useState<LocationOption[]>([]);
@@ -255,6 +275,8 @@ export function PropertiesPage({
     setStatus('AKTIF');
     setImageUrl('');
     setExtraImagesText('');
+    setLatitude('');
+    setLongitude('');
     setErrors({});
     setModalOpen(true);
   };
@@ -263,7 +285,7 @@ export function PropertiesPage({
     const adv = getPropertyAdvisor(p);
     setEditingId(p.id);
     setOwnerId(p.owner_customer_id);
-    setOwnerTc(p.owner?.tc_identity_no || '14582930412');
+    setOwnerTc(p.owner?.tc_identity_no || '');
     setTitle(p.title);
     setListingType(p.listing_type);
     setPropertyType(p.property_type);
@@ -296,12 +318,65 @@ export function PropertiesPage({
     setStatus(p.status);
     setImageUrl(p.image_url || '');
     setExtraImagesText((p.images || []).slice(1).join('\n'));
+    setLatitude(p.latitude ? String(p.latitude) : '');
+    setLongitude(p.longitude ? String(p.longitude) : '');
     setErrors({});
     setModalOpen(true);
   };
 
-  const handleSaveProperty = async () => {
+  const getAllowedStatusOptions = (lt: ListingType) => [
+    { value: 'TASLAK', label: 'Taslak' },
+    { value: 'AKTIF', label: 'Aktif (Yayında)' },
+    ...(lt === 'SATILIK'
+      ? [{ value: 'SATILDI', label: 'Satıldı' }]
+      : [{ value: 'KIRALANDI', label: 'Kiralandı' }]),
+    { value: 'PASIF', label: 'Pasif' },
+  ];
+
+  const handleQuickCreateCustomer = async () => {
+    setQcErrors({});
+    const customerType = listingType === 'KIRALIK' ? 'KIRALAYAN' : 'SATICI';
+    const payload = {
+      agency_id: agencyId,
+      first_name: qcFirstName.trim(),
+      last_name: qcLastName.trim(),
+      mobile_phone: qcPhone.trim(),
+      email: qcEmail.trim(),
+      tc_identity_no: qcTc.trim(),
+      customer_type: customerType as 'SATICI' | 'KIRALAYAN',
+      customer_types: [customerType as 'SATICI' | 'KIRALAYAN'],
+    };
+    const parsed = quickCustomerSchema.safeParse(payload);
+    if (!parsed.success) {
+      setQcErrors(zodErrorsToMap(parsed.error));
+      return;
+    }
+    setQcSaving(true);
+    try {
+      const res = await createCustomer(payload);
+      setCustomers((prev) => [res.customer, ...prev]);
+      setOwnerId(res.customer.id);
+      setOwnerTc(res.customer.tc_identity_no || qcTc.trim());
+      setQuickCustOpen(false);
+      setQcFirstName('');
+      setQcLastName('');
+      setQcPhone('');
+      setQcTc('');
+      setQcEmail('');
+      onNotify(`Mülk sahibi '${res.customer.full_name}' eklendi ve otomatik seçildi.`);
+    } catch (err) {
+      if (err instanceof ApiError && Object.keys(err.fieldErrors).length > 0) {
+        setQcErrors(err.fieldErrors);
+      }
+      onNotify(err instanceof Error ? err.message : 'Hızlı müşteri eklenemedi.');
+    } finally {
+      setQcSaving(false);
+    }
+  };
+
+  const handleSaveProperty = async (overrideStatus?: PropertyStatus) => {
     setErrors({});
+    const targetStatus = overrideStatus ?? status;
     const extraImgs = extraImagesText
       .split(/[\n,]/)
       .map((s) => s.trim())
@@ -310,6 +385,9 @@ export function PropertiesPage({
       ...(imageUrl.trim() ? [imageUrl.trim()] : []),
       ...extraImgs,
     ];
+
+    const latNum = latitude.trim() ? Number(latitude) : null;
+    const lngNum = longitude.trim() ? Number(longitude) : null;
 
     const payload = {
       agency_id: agencyId,
@@ -338,14 +416,18 @@ export function PropertiesPage({
       neighborhood,
       address_detail: addressDetail.trim(),
       agent_description: description.trim(),
-      status,
+      status: targetStatus,
       image_url: imageUrl.trim() || null,
-      images: allImages.length > 0 ? allImages : undefined,
+      images: allImages,
+      latitude: latNum !== null && !Number.isNaN(latNum) ? latNum : null,
+      longitude: lngNum !== null && !Number.isNaN(lngNum) ? lngNum : null,
     };
 
     const parsed = propertySchema.safeParse(payload);
     if (!parsed.success) {
-      setErrors(zodErrorsToMap(parsed.error));
+      const errMap = zodErrorsToMap(parsed.error);
+      setErrors(errMap);
+      onNotify(Object.values(errMap)[0] || 'Lütfen form alanlarını kontrol ediniz.');
       return;
     }
 
@@ -361,6 +443,9 @@ export function PropertiesPage({
       setModalOpen(false);
       await loadPortfolio();
     } catch (err) {
+      if (err instanceof ApiError && Object.keys(err.fieldErrors).length > 0) {
+        setErrors(err.fieldErrors);
+      }
       onNotify(
         err instanceof Error ? err.message : 'İlan kaydedilemedi.',
       );
@@ -387,6 +472,10 @@ export function PropertiesPage({
     }
   };
 
+  const isAgencyPendingApproval =
+    session.agency?.ttbs_status === 'PENDING_APPROVAL' ||
+    session.agency?.is_ttbs_verified === false;
+
   return (
     <PageContainer
       size="wide"
@@ -395,6 +484,12 @@ export function PropertiesPage({
         <Button
           variant="primary"
           pill
+          disabled={isAgencyPendingApproval}
+          title={
+            isAgencyPendingApproval
+              ? 'Yetki belgeniz Onay Bekliyor durumundadır (BR-1.2 / BR-1.3)'
+              : undefined
+          }
           leftIcon={<Plus size={16} />}
           onClick={openCreateModal}
         >
@@ -402,6 +497,23 @@ export function PropertiesPage({
         </Button>
       }
     >
+      {isAgencyPendingApproval && (
+        <Card
+          padding="sm"
+          style={{
+            marginBottom: '16px',
+            backgroundColor: 'var(--color-warning-bg)',
+            borderColor: 'var(--color-warning-border)',
+            color: 'var(--color-warning-text)',
+            fontSize: '13px',
+            fontWeight: 600,
+          }}
+        >
+          BR-1.2 / BR-1.3: Ofisinizin Taşınmaz Ticareti Yetki Belgesi şu an{' '}
+          <strong>Onay Bekliyor</strong> durumundadır. Sistem yöneticisi
+          belgenizi manuel olarak onaylayana kadar yeni ilan giremezsiniz.
+        </Card>
+      )}
       {/* Üst Sekmeler ve Filtre Çubuğu */}
       <Card style={{ marginBottom: '16px' }}>
         <div
@@ -420,6 +532,7 @@ export function PropertiesPage({
             items={[
               { value: 'ALL', label: 'Tümü', count: counts.ALL },
               { value: 'AKTIF', label: 'Aktif', count: counts.AKTIF },
+              { value: 'TASLAK', label: 'Taslak', count: counts.TASLAK ?? 0 },
               { value: 'SATILDI', label: 'Satıldı', count: counts.SATILDI },
               {
                 value: 'KIRALANDI',
@@ -469,6 +582,7 @@ export function PropertiesPage({
               options={[
                 { value: 'ALL', label: 'Tür: Tümü' },
                 { value: 'DAIRE', label: 'Daire' },
+                { value: 'MUSTAKIL', label: 'Müstakil Ev' },
                 { value: 'VILLA', label: 'Villa' },
                 { value: 'ISYERI', label: 'İşyeri' },
                 { value: 'ARSA', label: 'Arsa' },
@@ -594,12 +708,7 @@ export function PropertiesPage({
                         val as PropertyStatus,
                       )
                     }
-                    options={[
-                      { value: 'AKTIF', label: 'Aktif' },
-                      { value: 'SATILDI', label: 'Satıldı' },
-                      { value: 'KIRALANDI', label: 'Kiralandı' },
-                      { value: 'PASIF', label: 'Pasif' },
-                    ]}
+                    options={getAllowedStatusOptions(p.listing_type)}
                   />
 
                   <Button
@@ -663,12 +772,24 @@ export function PropertiesPage({
               Vazgeç
             </Button>
             <Button
+              variant="outline-primary"
+              pill
+              disabled={saving}
+              onClick={() => void handleSaveProperty('TASLAK')}
+            >
+              Taslak Olarak Kaydet
+            </Button>
+            <Button
               variant="primary"
               pill
               disabled={saving}
-              onClick={() => void handleSaveProperty()}
+              onClick={() =>
+                void handleSaveProperty(
+                  status === 'TASLAK' ? 'AKTIF' : status,
+                )
+              }
             >
-              {saving ? 'Kaydediliyor...' : 'İlanı Kaydet'}
+              {saving ? 'Kaydediliyor...' : 'Kaydet ve Yayınla'}
             </Button>
           </>
         }
@@ -682,21 +803,35 @@ export function PropertiesPage({
               gap: '12px',
             }}
           >
-            <Select
-              label="Mülk Sahibi (Kayıtlı Müşteri)"
-              value={String(ownerId)}
-              onChange={(val) => {
-                const cid = Number(val);
-                setOwnerId(cid);
-                const found = customers.find((c) => c.id === cid);
-                if (found?.tc_identity_no) setOwnerTc(found.tc_identity_no);
-              }}
-              options={customers.map((c) => ({
-                value: String(c.id),
-                label: `${c.full_name} (${c.mobile_phone})`,
-              }))}
-              error={errors.owner_customer_id}
-            />
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <Select
+                label="Mülk Sahibi (Kayıtlı Müşteri)"
+                value={String(ownerId)}
+                onChange={(val) => {
+                  const cid = Number(val);
+                  setOwnerId(cid);
+                  const found = customers.find((c) => c.id === cid);
+                  if (found?.tc_identity_no) setOwnerTc(found.tc_identity_no);
+                }}
+                options={customers.map((c) => ({
+                  value: String(c.id),
+                  label: `${c.full_name} (${c.mobile_phone})`,
+                }))}
+                error={errors.owner_customer_id}
+              />
+              <Button
+                variant="outline-primary"
+                size="xs"
+                pill
+                leftIcon={<Plus size={12} />}
+                onClick={() => {
+                  setQcErrors({});
+                  setQuickCustOpen(true);
+                }}
+              >
+                + Hızlı Müşteri Ekle
+              </Button>
+            </div>
             <Input
               label="Mülk Sahibi T.C. Kimlik No (11 Hane)"
               value={ownerTc}
@@ -719,8 +854,10 @@ export function PropertiesPage({
           </div>
 
           <Input
-            label="İlan Başlığı"
+            label="İlan Başlığı (10–100 karakter)"
             value={title}
+            maxLength={100}
+            showCharCount
             onChange={(e) => setTitle(e.target.value)}
             error={errors.title}
             placeholder="Örn: Çankaya Ayrancı'da Metroya Yakın 3+1 Satılık Daire"
@@ -737,7 +874,15 @@ export function PropertiesPage({
             <Select
               label="İşlem Türü"
               value={listingType}
-              onChange={(v) => setListingType(v as ListingType)}
+              onChange={(v) => {
+                const nextLt = v as ListingType;
+                setListingType(nextLt);
+                if (nextLt === 'SATILIK' && status === 'KIRALANDI') {
+                  setStatus('AKTIF');
+                } else if (nextLt === 'KIRALIK' && status === 'SATILDI') {
+                  setStatus('AKTIF');
+                }
+              }}
               options={[
                 { value: 'SATILIK', label: 'Satılık' },
                 { value: 'KIRALIK', label: 'Kiralık' },
@@ -749,6 +894,7 @@ export function PropertiesPage({
               onChange={(v) => setPropertyType(v as PropertyType)}
               options={[
                 { value: 'DAIRE', label: 'Daire' },
+                { value: 'MUSTAKIL', label: 'Müstakil Ev' },
                 { value: 'VILLA', label: 'Villa' },
                 { value: 'ISYERI', label: 'İşyeri' },
                 { value: 'ARSA', label: 'Arsa' },
@@ -986,18 +1132,66 @@ export function PropertiesPage({
             </div>
           </div>
 
-          {/* 7. Adres, Açıklama ve Cihazdan Görsel Yükleme */}
+          {/* 7. Adres, Harita Konumu (NFR-3.4), Açıklama ve Cihazdan Görsel Yükleme */}
           <Input
             label="Açık Adres"
             value={addressDetail}
+            maxLength={300}
+            showCharCount
             onChange={(e) => setAddressDetail(e.target.value)}
             error={errors.address_detail}
           />
 
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 160px), 1fr))',
+              gap: '10px',
+              alignItems: 'end',
+            }}
+          >
+            <Input
+              label="Harita Enlem (Latitude — Opsiyonel)"
+              value={latitude}
+              onChange={(e) => setLatitude(e.target.value)}
+              placeholder="Örn: 39.9035"
+            />
+            <Input
+              label="Harita Boylam (Longitude — Opsiyonel)"
+              value={longitude}
+              onChange={(e) => setLongitude(e.target.value)}
+              placeholder="Örn: 32.8597"
+            />
+            <Button
+              variant="outline"
+              size="sm"
+              pill
+              leftIcon={<MapPin size={14} />}
+              onClick={() => {
+                if (!navigator.geolocation) {
+                  onNotify('Tarayıcınız konum servisini desteklemiyor.');
+                  return;
+                }
+                navigator.geolocation.getCurrentPosition(
+                  (pos) => {
+                    setLatitude(pos.coords.latitude.toFixed(6));
+                    setLongitude(pos.coords.longitude.toFixed(6));
+                    onNotify('Mevcut harita konumu işaretlendi.');
+                  },
+                  () => onNotify('Konum izni alınamadı, koordinatları elle girebilirsiniz.'),
+                );
+              }}
+            >
+              Konumumu İşaretle
+            </Button>
+          </div>
+
           <Input
-            label="İlan Açıklaması (GİB AI Akıllı Özet tarafından da analiz edilir)"
+            label="İlan Açıklaması (50–2000 karakter — GİB AI tarafından analiz edilir)"
             multiline
             rows={3}
+            maxLength={2000}
+            showCharCount
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             error={errors.agent_description}
@@ -1007,7 +1201,9 @@ export function PropertiesPage({
             style={{
               padding: '14px',
               borderRadius: '12px',
-              border: '1px solid var(--color-border-default)',
+              border: errors.images
+                ? '1px solid var(--color-danger-text)'
+                : '1px solid var(--color-border-default)',
               backgroundColor: 'var(--color-bg-surface-alt)',
               display: 'flex',
               flexDirection: 'column',
@@ -1025,10 +1221,15 @@ export function PropertiesPage({
             >
               <div>
                 <div style={{ fontWeight: 700, fontSize: '13.5px' }}>
-                  İlan Fotoğrafları (Kapak ve Galeri)
+                  İlan Fotoğrafları (En az 1, en fazla 20 adet —{' '}
+                  {[
+                    imageUrl.trim(),
+                    ...extraImagesText.split('\n').map((s) => s.trim()),
+                  ].filter(Boolean).length}
+                  /20)
                 </div>
                 <div style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>
-                  Cihazınızın galerisinden bir veya birden fazla fotoğraf seçebilirsiniz.
+                  JPG/PNG, her biri en fazla 5 MB. İlk fotoğraf kapak görselidir.
                 </div>
               </div>
               <label
@@ -1055,8 +1256,18 @@ export function PropertiesPage({
                   onChange={async (e) => {
                     const files = Array.from(e.target.files ?? []);
                     if (files.length === 0) return;
+                    const existingCount = [
+                      imageUrl.trim(),
+                      ...extraImagesText.split('\n').map((s) => s.trim()),
+                    ].filter(Boolean).length;
+                    const remainingSlots = Math.max(0, 20 - existingCount);
+                    if (remainingSlots === 0) {
+                      onNotify('Bir ilana en fazla 20 fotoğraf yüklenebilir.');
+                      e.target.value = '';
+                      return;
+                    }
                     const uploadedUrls: string[] = [];
-                    for (const file of files) {
+                    for (const file of files.slice(0, remainingSlots)) {
                       try {
                         const res = await uploadPropertyImageFile(file);
                         uploadedUrls.push(res.url);
@@ -1085,6 +1296,11 @@ export function PropertiesPage({
                 />
               </label>
             </div>
+            {errors.images && (
+              <span style={{ fontSize: '12px', color: 'var(--color-danger-text)', fontWeight: 600 }}>
+                {errors.images}
+              </span>
+            )}
 
             {(imageUrl.trim() || extraImagesText.trim()) && (
               <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
@@ -1143,6 +1359,83 @@ export function PropertiesPage({
               </div>
             )}
           </div>
+        </div>
+      </Modal>
+
+      {/* FR-3.3 / UI-3.3: İlan Formundan Çıkmadan Hızlı Müşteri Ekleme Modalı */}
+      <Modal
+        isOpen={quickCustOpen}
+        onClose={() => setQuickCustOpen(false)}
+        title="Hızlı Mülk Sahibi Ekle"
+        size="sm"
+        footer={
+          <>
+            <Button
+              variant="outline"
+              pill
+              onClick={() => setQuickCustOpen(false)}
+            >
+              Vazgeç
+            </Button>
+            <Button
+              variant="primary"
+              pill
+              disabled={qcSaving}
+              onClick={() => void handleQuickCreateCustomer()}
+            >
+              {qcSaving ? 'Ekleniyor...' : 'Kaydet ve İlana Bağla'}
+            </Button>
+          </>
+        }
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <div style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>
+            Mevcut ilan formunuzdaki bilgiler korunur; yeni mülk sahibi kaydedilip
+            otomatik seçilir.
+          </div>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 140px), 1fr))',
+              gap: '10px',
+            }}
+          >
+            <Input
+              label="Ad *"
+              value={qcFirstName}
+              maxLength={50}
+              onChange={(e) => setQcFirstName(sanitizeNameInput(e.target.value))}
+              error={qcErrors.first_name}
+            />
+            <Input
+              label="Soyad *"
+              value={qcLastName}
+              maxLength={50}
+              onChange={(e) => setQcLastName(sanitizeNameInput(e.target.value))}
+              error={qcErrors.last_name}
+            />
+          </div>
+          <Input
+            label="Cep Telefonu *"
+            value={qcPhone}
+            onChange={(e) => setQcPhone(formatTurkishPhone(e.target.value))}
+            placeholder="0 (532) 123 45 67"
+            error={qcErrors.mobile_phone}
+          />
+          <Input
+            label="T.C. Kimlik Numarası (11 Hane) *"
+            value={qcTc}
+            onChange={(e) => setQcTc(formatDigitsOnly(e.target.value, 11))}
+            placeholder="11 haneli T.C. Kimlik No"
+            error={qcErrors.tc_identity_no}
+          />
+          <Input
+            label="E-Posta (Opsiyonel)"
+            type="email"
+            value={qcEmail}
+            onChange={(e) => setQcEmail(e.target.value)}
+            error={qcErrors.email}
+          />
         </div>
       </Modal>
     </PageContainer>

@@ -12,10 +12,11 @@ export interface AppointmentCreatePayload {
   agency_id: number;
   property_id?: number | null;
   user_id?: number | null;
+  customer_id?: number | null;
   advisor_name?: string;
-  customer_name: string;
-  customer_phone: string;
-  tc_identity_no: string;
+  customer_name?: string;
+  customer_phone?: string;
+  tc_identity_no?: string;
   appointment_type: AppointmentType;
   purpose: AppointmentPurpose;
   start_time: string;
@@ -60,6 +61,16 @@ export function createAppointment(payload: AppointmentCreatePayload): Promise<{
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
+  });
+}
+
+export function approveAppointment(appointmentId: number): Promise<{
+  message: string;
+  appointment: CalendarAppointmentRecord;
+  dropped_competing_count?: number;
+}> {
+  return apiRequest(`/api/appointments/${appointmentId}/approve`, {
+    method: 'POST',
   });
 }
 

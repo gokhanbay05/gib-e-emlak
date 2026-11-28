@@ -46,6 +46,14 @@ export function PropertyGridCard({
           alt={property.title}
           className="prop-h-img"
           loading="lazy"
+          onError={(e) => {
+            const img = e.currentTarget;
+            if (!img.dataset.fallbackApplied) {
+              img.dataset.fallbackApplied = '1';
+              img.src =
+                'https://images.unsplash.com/photo-1502672260266-1c1ef2d93688?w=900';
+            }
+          }}
         />
 
         {!hideCustomerActions && (

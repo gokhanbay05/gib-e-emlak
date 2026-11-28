@@ -11,11 +11,13 @@ const commonRegisterFields = {
     .string()
     .trim()
     .min(2, 'Ad alanı en az 2 karakter olmalıdır.')
+    .max(50, 'Ad alanı en fazla 50 karakter olabilir.')
     .refine((v) => !DIGIT_REGEX.test(v), 'Ad alanı rakam içeremez.'),
   last_name: z
     .string()
     .trim()
     .min(2, 'Soyad alanı en az 2 karakter olmalıdır.')
+    .max(50, 'Soyad alanı en fazla 50 karakter olabilir.')
     .refine((v) => !DIGIT_REGEX.test(v), 'Soyad alanı rakam içeremez.'),
   email: z
     .string()
@@ -73,7 +75,8 @@ export const registerAgentSchema = z.object({
   address_detail: z
     .string()
     .trim()
-    .min(5, 'Açık adres detayı en az 5 karakter olmalıdır.'),
+    .min(5, 'Açık adres detayı en az 5 karakter olmalıdır.')
+    .max(300, 'Açık adres detayı en fazla 300 karakter olabilir.'),
 });
 
 export const loginSchema = z.object({
@@ -102,18 +105,29 @@ export const resetPasswordSchema = z.object({
 });
 
 export const agencyProfileSchema = z.object({
-  name: z.string().trim().min(3, 'İşletme adı en az 3 karakter olmalıdır.'),
+  name: z
+    .string()
+    .trim()
+    .min(3, 'İşletme adı en az 3 karakter olmalıdır.')
+    .max(100, 'İşletme adı en fazla 100 karakter olabilir.'),
   authorized_person: z
     .string()
     .trim()
-    .min(3, 'Yetkili kişi adı soyadı en az 3 karakter olmalıdır.'),
+    .min(3, 'Yetkili kişi adı soyadı en az 3 karakter olmalıdır.')
+    .max(100, 'Yetkili kişi adı soyadı en fazla 100 karakter olabilir.'),
   city: z.string().trim().min(1, 'Lütfen il seçiniz.'),
   district: z.string().trim().min(1, 'Lütfen ilçe seçiniz.'),
   neighborhood: z.string().trim().min(1, 'Lütfen mahalle seçiniz.'),
   address: z
     .string()
     .trim()
-    .min(5, 'Açık adres detayı en az 5 karakter olmalıdır.'),
+    .min(5, 'Açık adres detayı en az 5 karakter olmalıdır.')
+    .max(300, 'Açık adres detayı en fazla 300 karakter olabilir.'),
+  description: z
+    .string()
+    .trim()
+    .max(500, 'Kurumsal tanıtım metni en fazla 500 karakter olabilir.')
+    .optional(),
   phone: z.string().refine((v) => {
     const d = extractDigits(v);
     return d.length === 11 && d.startsWith('0');
@@ -166,61 +180,86 @@ export function isValidTcIdentityNo(raw: string): boolean {
   return true;
 }
 
-export const customerSchema = z.object({
-  first_name: z
-    .string()
-    .trim()
-    .min(2, 'Ad alanı en az 2 karakter olmalıdır.')
-    .refine((v) => !DIGIT_REGEX.test(v), 'Ad alanı rakam içeremez.'),
-  last_name: z
-    .string()
-    .trim()
-    .min(2, 'Soyad alanı en az 2 karakter olmalıdır.')
-    .refine((v) => !DIGIT_REGEX.test(v), 'Soyad alanı rakam içeremez.'),
-  mobile_phone: z.string().refine((v) => {
-    const d = extractDigits(v);
-    return d.length === 11 && d.startsWith('05');
-  }, 'Geçerli bir cep telefonu giriniz (Örn: 0 (532) 123 45 67).'),
-  home_phone: z
-    .string()
-    .optional()
-    .refine(
-      (v) => {
-        if (!v || !v.trim()) return true;
-        const d = extractDigits(v);
-        return d.length === 11 && d.startsWith('0');
-      },
-      'Geçerli bir ev telefonu giriniz (Örn: 0 (312) 426 11 22).',
-    ),
-  email: z
-    .string()
-    .optional()
-    .refine(
-      (v) => {
-        if (!v || !v.trim()) return true;
-        return EMAIL_SIMPLE_REGEX.test(v.trim());
-      },
-      'Lütfen geçerli bir e-posta adresi giriniz.',
-    ),
-  tc_identity_no: z
-    .string()
-    .optional()
-    .refine(
-      (v) => {
-        if (!v || !v.trim()) return true;
-        return isValidTcIdentityNo(v);
-      },
-      'Geçerli bir 11 haneli T.C. Kimlik Numarası giriniz (0 ile başlayamaz ve çift rakamla bitmelidir).',
-    ),
-  customer_type: z
-    .string()
-    .trim()
-    .refine(
-      (v) => ['ALICI', 'SATICI', 'KIRALAYAN', 'KIRACI'].includes(v),
-      'Lütfen müşteri tipini seçiniz.',
-    ),
-  notes: z.string().optional(),
-});
+export const customerSchema = z
+  .object({
+    first_name: z
+      .string()
+      .trim()
+      .min(2, 'Ad alanı en az 2 karakter olmalıdır.')
+      .max(50, 'Ad alanı en fazla 50 karakter olabilir.')
+      .refine((v) => !DIGIT_REGEX.test(v), 'Ad alanı rakam içeremez.'),
+    last_name: z
+      .string()
+      .trim()
+      .min(2, 'Soyad alanı en az 2 karakter olmalıdır.')
+      .max(50, 'Soyad alanı en fazla 50 karakter olabilir.')
+      .refine((v) => !DIGIT_REGEX.test(v), 'Soyad alanı rakam içeremez.'),
+    mobile_phone: z.string().refine((v) => {
+      const d = extractDigits(v);
+      return d.length === 11 && d.startsWith('05');
+    }, 'Geçerli bir cep telefonu giriniz (Örn: 0 (532) 123 45 67).'),
+    home_phone: z
+      .string()
+      .optional()
+      .refine(
+        (v) => {
+          if (!v || !v.trim()) return true;
+          const d = extractDigits(v);
+          return d.length === 11 && d.startsWith('0');
+        },
+        'Geçerli bir ev telefonu giriniz (Örn: 0 (312) 426 11 22).',
+      ),
+    email: z
+      .string()
+      .optional()
+      .refine(
+        (v) => {
+          if (!v || !v.trim()) return true;
+          return EMAIL_SIMPLE_REGEX.test(v.trim());
+        },
+        'Lütfen geçerli bir e-posta adresi giriniz.',
+      ),
+    tc_identity_no: z
+      .string()
+      .optional()
+      .refine(
+        (v) => {
+          if (!v || !v.trim()) return true;
+          return isValidTcIdentityNo(v);
+        },
+        'Geçerli bir 11 haneli T.C. Kimlik Numarası giriniz (0 ile başlayamaz ve çift rakamla bitmelidir).',
+      ),
+    customer_type: z
+      .string()
+      .trim()
+      .refine(
+        (v) => ['ALICI', 'SATICI', 'KIRALAYAN', 'KIRACI'].includes(v),
+        'Lütfen müşteri tipini seçiniz.',
+      ),
+    customer_types: z
+      .array(z.enum(['ALICI', 'SATICI', 'KIRALAYAN', 'KIRACI']))
+      .min(1, 'BR-2.2: En az bir müşteri tipi seçilmelidir.')
+      .optional(),
+    notes: z
+      .string()
+      .max(500, 'Danışman notu en fazla 500 karakter olabilir.')
+      .optional(),
+  })
+  .superRefine((data, ctx) => {
+    const types =
+      data.customer_types && data.customer_types.length > 0
+        ? data.customer_types
+        : [data.customer_type];
+    const needsTc = types.some((t) => t === 'SATICI' || t === 'KIRALAYAN');
+    if (needsTc && (!data.tc_identity_no || !data.tc_identity_no.trim())) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['tc_identity_no'],
+        message:
+          'BR-2.5: Satıcı ve Kiralık Mülk Sahibi için 11 haneli T.C. Kimlik Numarası zorunludur.',
+      });
+    }
+  });
 
 export const quickCustomerSchema = z.object({
   first_name: z
@@ -278,20 +317,16 @@ export const propertySchema = z
       .positive(
         'BR-03: Sahipsiz gayrimenkul kaydedilemez. Lütfen geçerli bir mülk sahibi seçiniz.',
       ),
-    owner_tc_identity_no: z
-      .string()
-      .refine(
-        isValidTcIdentityNo,
-        'BR-04: İlan yüklenebilmesi için mülk sahibinin geçerli 11 haneli T.C. Kimlik Numarası doğrulanmalıdır.',
-      ),
+    owner_tc_identity_no: z.string().optional().default(''),
     title: z
       .string()
       .trim()
-      .min(5, 'İlan başlığı en az 5 karakter olmalıdır.'),
+      .min(5, 'İlan başlığı en az 5 karakter olmalıdır.')
+      .max(100, 'İlan başlığı en fazla 100 karakter olabilir.'),
     listing_type: z.enum(['SATILIK', 'KIRALIK'], {
       message: 'Lütfen işlem türü seçiniz.',
     }),
-    property_type: z.enum(['DAIRE', 'VILLA', 'ISYERI', 'ARSA'], {
+    property_type: z.enum(['DAIRE', 'MUSTAKIL', 'VILLA', 'ISYERI', 'ARSA'], {
       message: 'Lütfen emlak türü seçiniz.',
     }),
     price: z
@@ -323,14 +358,69 @@ export const propertySchema = z
     address_detail: z
       .string()
       .trim()
-      .min(5, 'Açık adres detayı en az 5 karakter olmalıdır.'),
+      .min(5, 'Açık adres detayı en az 5 karakter olmalıdır.')
+      .max(300, 'Açık adres detayı en fazla 300 karakter olabilir.'),
     agent_description: z
       .string()
       .trim()
-      .min(15, 'Emlakçı özel tasviri en az 15 karakter olmalıdır.'),
-    status: z.enum(['AKTIF', 'SATILDI', 'KIRALANDI', 'PASIF']),
+      .min(10, 'Emlakçı özel tasviri en az 10 karakter olmalıdır.')
+      .max(2000, 'Emlakçı özel tasviri en fazla 2000 karakter olabilir.'),
+    status: z.enum(['TASLAK', 'AKTIF', 'SATILDI', 'KIRALANDI', 'PASIF']),
+    images: z.array(z.string()).optional(),
   })
   .superRefine((data, ctx) => {
+    const isDraft = data.status === 'TASLAK';
+    if (!isDraft && !isValidTcIdentityNo(data.owner_tc_identity_no || '')) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['owner_tc_identity_no'],
+        message:
+          'BR-3.2: Mülk sahibinin geçerli 11 haneli T.C. Kimlik Numarası doğrulanmadan ilan yayına alınamaz (Taslak olarak kaydedebilirsiniz).',
+      });
+    }
+    if (!isDraft && data.title.trim().length < 10) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['title'],
+        message: 'Yayındaki ilan başlığı en az 10 karakter olmalıdır.',
+      });
+    }
+    if (!isDraft && data.agent_description.trim().length < 50) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['agent_description'],
+        message: 'Emlakçı özel tasviri en az 50 karakter olmalıdır.',
+      });
+    }
+    const imgCount = data.images?.length ?? 0;
+    if (!isDraft && imgCount < 1) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['images'],
+        message: 'BR-3.3: İlanı yayına almak için en az 1 fotoğraf yüklenmelidir.',
+      });
+    }
+    if (imgCount > 20) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['images'],
+        message: 'Bir ilana en fazla 20 fotoğraf yüklenebilir.',
+      });
+    }
+    if (data.listing_type === 'SATILIK' && data.status === 'KIRALANDI') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['status'],
+        message: "BR-3.4: Satılık ilan 'Kiralandı' durumuna alınamaz.",
+      });
+    }
+    if (data.listing_type === 'KIRALIK' && data.status === 'SATILDI') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['status'],
+        message: "BR-3.4: Kiralık ilan 'Satıldı' durumuna alınamaz.",
+      });
+    }
     if (data.net_sqm > data.gross_sqm) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,

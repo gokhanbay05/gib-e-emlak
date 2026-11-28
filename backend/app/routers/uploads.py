@@ -20,8 +20,13 @@ AVATAR_UPLOAD_DIR = (
 )
 AVATAR_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
-MAX_LOGO_BYTES = 5 * 1024 * 1024  # 5 MB
+MAX_LOGO_BYTES = 2 * 1024 * 1024  # 2 MB (Emlak.docx 1.1 Kısıtlar)
 MAX_PROPERTY_IMAGE_BYTES = 5 * 1024 * 1024  # 5 MB
+LOGO_ALLOWED_MIME_TYPES = {
+    "image/png": ".png",
+    "image/jpeg": ".jpg",
+    "image/jpg": ".jpg",
+}
 ALLOWED_MIME_TYPES = {
     "image/png": ".png",
     "image/jpeg": ".jpg",
@@ -30,24 +35,11 @@ ALLOWED_MIME_TYPES = {
 }
 
 
-@router.post("/logo")
-async def upload_agency_logo(
-    file: UploadFile = File(...),
-    _current_user: User = Depends(require_agent),
-) -> dict:
-    """
-    Emlak Ofisi logosunu dosya olarak yükler.
-    Kurallar:
-    - Maksimum dosya boyutu: 5 MB
-    - İzin verilen formatlar: PNG, JPG/JPEG, WEBP
-    """
-    if file.content_type not in ALLOWED_MIME_TYPES:
+async def _save_agency_logo_file(file: UploadFile) -> dict:
+    if file.content_type not in LOGO_ALLOWED_MIME_TYPES:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=(
-                "Geçersiz dosya formatı. Yalnızca PNG, JPG/JPEG veya WEBP "
-                "formatındaki görseller yüklenebilir."
-            ),
+            detail="Geçersiz dosya formatı. Ofis logosu yalnızca PNG veya JPG/JPEG formatında olabilir.",
         )
 
     content = await file.read()
@@ -62,12 +54,10 @@ async def upload_agency_logo(
         mb_val = round(size_bytes / (1024 * 1024), 2)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=(
-                f"Logo dosya boyutu maksimum 5 MB olabilir (Yüklenen dosya: {mb_val} MB)."
-            ),
+            detail=f"Ofis logosu en fazla 2 MB olabilir (Yüklenen dosya: {mb_val} MB).",
         )
 
-    ext = ALLOWED_MIME_TYPES[file.content_type]
+    ext = LOGO_ALLOWED_MIME_TYPES[file.content_type]
     unique_name = f"logo_{uuid.uuid4().hex[:12]}{ext}"
     dest = UPLOAD_DIR / unique_name
     dest.write_bytes(content)
@@ -79,6 +69,28 @@ async def upload_agency_logo(
         "content_type": file.content_type,
         "message": "Emlak ofisi logosu başarıyla yüklendi.",
     }
+
+
+@router.post("/register-logo")
+async def upload_register_agency_logo(
+    file: UploadFile = File(...),
+) -> dict:
+    """Kurumsal kayıt sırasında oturum açmadan ofis logosu yükler (PNG/JPG, maks 2 MB)."""
+    return await _save_agency_logo_file(file)
+
+
+@router.post("/logo")
+async def upload_agency_logo(
+    file: UploadFile = File(...),
+    _current_user: User = Depends(require_agent),
+) -> dict:
+    """
+    Emlak Ofisi logosunu dosya olarak yükler.
+    Kurallar:
+    - Maksimum dosya boyutu: 2 MB
+    - İzin verilen formatlar: PNG, JPG/JPEG
+    """
+    return await _save_agency_logo_file(file)
 
 
 @router.post("/property-image")

@@ -103,6 +103,8 @@ def serialize_agency(agency: Agency, db: Session) -> dict:
         "tax_number": agency.tax_number or "",
         "ttbs_document_no": agency.ttbs_document_no,
         "is_ttbs_verified": agency.is_ttbs_verified,
+        "ttbs_status": agency.ttbs_status
+        or ("APPROVED" if agency.is_ttbs_verified else "PENDING_APPROVAL"),
         "logo_url": agency.logo_url or "",
         "description": agency.description or "",
         "working_hours": {
@@ -129,6 +131,58 @@ def list_agencies(db: Session = Depends(get_db)) -> dict:
     return {"agencies": [serialize_agency(a, db) for a in agencies]}
 
 
+@router.get("/pending-approvals")
+def list_pending_ttbs_agencies(
+    current_user: User = Depends(require_agent),
+    db: Session = Depends(get_db),
+) -> dict:
+    """BR-1.3: Belge doğrulama servisine ulaşılamadığı için 'Onay Bekliyor' durumundaki ofisleri listeler."""
+    if int(current_user.agency_id or 0) != 1:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Yalnızca sistem yöneticisi onay bekleyen ofisleri görüntüleyebilir.",
+        )
+    pending = db.scalars(
+        select(Agency)
+        .where(
+            or_(
+                Agency.ttbs_status == "PENDING_APPROVAL",
+                Agency.is_ttbs_verified.is_(False),
+            )
+        )
+        .order_by(Agency.created_at.desc(), Agency.id.desc())
+    ).all()
+    return {"agencies": [serialize_agency(a, db) for a in pending]}
+
+
+@router.post("/{agency_id}/approve-ttbs")
+def approve_agency_ttbs(
+    agency_id: int,
+    current_user: User = Depends(require_agent),
+    db: Session = Depends(get_db),
+) -> dict:
+    """BR-1.3: Sistem yöneticisi 'Onay Bekliyor' durumundaki emlak ofisini manuel olarak onaylar."""
+    if int(current_user.agency_id or 0) != 1:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Yalnızca sistem yöneticisi manuel TTBS onayı verebilir.",
+        )
+    agency = db.get(Agency, agency_id)
+    if agency is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Emlak işletmesi kaydı bulunamadı.",
+        )
+    agency.is_ttbs_verified = True
+    agency.ttbs_status = "APPROVED"
+    db.commit()
+    db.refresh(agency)
+    return {
+        "message": f"'{agency.name}' (TTBS: {agency.ttbs_document_no}) manuel olarak onaylandı ve aktif hale getirildi.",
+        "agency": serialize_agency(agency, db),
+    }
+
+
 @router.get("/{agency_id}")
 def get_agency_detail(agency_id: int, db: Session = Depends(get_db)) -> dict:
     agency = db.get(Agency, agency_id)
@@ -137,7 +191,6 @@ def get_agency_detail(agency_id: int, db: Session = Depends(get_db)) -> dict:
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Emlak işletmesi kaydı bulunamadı.",
         )
-    assert_agency_access(current_user, agency_id)
     return {"agency": serialize_agency(agency, db)}
 
 
@@ -159,8 +212,12 @@ def update_agency_profile(
     field_errors: dict[str, str] = {}
     if len(payload.name.strip()) < 3:
         field_errors["name"] = "İşletme adı en az 3 karakter olmalıdır."
+    elif len(payload.name.strip()) > 100:
+        field_errors["name"] = "İşletme adı en fazla 100 karakter olabilir."
     if len(payload.authorized_person.strip()) < 3:
         field_errors["authorized_person"] = "Yetkili kişi en az 3 karakter olmalıdır."
+    elif len(payload.authorized_person.strip()) > 100:
+        field_errors["authorized_person"] = "Yetkili kişi en fazla 100 karakter olabilir."
     if not payload.city.strip():
         field_errors["city"] = "Lütfen il seçiniz."
     if not payload.district.strip():
@@ -169,6 +226,10 @@ def update_agency_profile(
         field_errors["neighborhood"] = "Lütfen mahalle seçiniz."
     if len(payload.address.strip()) < 5:
         field_errors["address"] = "Açık adres en az 5 karakter olmalıdır."
+    elif len(payload.address.strip()) > 300:
+        field_errors["address"] = "Açık adres en fazla 300 karakter olabilir."
+    if payload.description and len(payload.description.strip()) > 500:
+        field_errors["description"] = "Kurumsal tanıtım metni en fazla 500 karakter olabilir."
 
     phone_ok, formatted_phone, phone_err = normalize_and_validate_phone(
         payload.phone, is_mobile=False

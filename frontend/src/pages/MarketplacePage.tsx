@@ -463,6 +463,7 @@ export function MarketplacePage({
           {[
             { value: 'ALL', label: 'Tümü' },
             { value: 'DAIRE', label: 'Konut / Daire' },
+            { value: 'MUSTAKIL', label: 'Müstakil Ev' },
             { value: 'VILLA', label: 'Villa' },
             { value: 'ISYERI', label: 'İşyeri' },
             { value: 'ARSA', label: 'Arsa' },
