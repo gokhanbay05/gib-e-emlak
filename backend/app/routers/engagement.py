@@ -60,7 +60,12 @@ def get_pending_review_for_customer(
     Tamamlandı ('TAMAMLANDI') durumunda olan ancak henüz değerlendirilmemiş
     ve 'Bir daha gösterme' (rating_dismissed=True) seçilmemiş ilk randevuyu döner.
     """
-    if current_user.role == "CUSTOMER" and int(current_user.customer_id or 0) != int(customer_id):
+    if current_user.role != "CUSTOMER" or current_user.customer_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Değerlendirme bildirimlerine yalnızca müşteri hesabınızla erişebilirsiniz.",
+        )
+    if int(current_user.customer_id) != int(customer_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Başka bir müşterinin değerlendirme bildirimlerine erişemezsiniz.",
@@ -100,6 +105,12 @@ def submit_agency_review(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
+    if current_user.role != "CUSTOMER" or current_user.customer_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Yalnızca kendi müşteri hesabınızla değerlendirme gönderebilirsiniz.",
+        )
+
     appointment_id = payload.get("appointment_id")
     rating = int(payload.get("rating") or 5)
     comment = str(payload.get("comment") or "").strip()
@@ -117,7 +128,7 @@ def submit_agency_review(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Değerlendirilecek randevu kaydı bulunamadı.",
         )
-    if current_user.role == "CUSTOMER" and int(current_user.customer_id or 0) != int(appt.customer_id or 0):
+    if int(current_user.customer_id) != int(appt.customer_id or 0):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Yalnızca kendi randevunuzu değerlendirebilirsiniz.",
@@ -169,10 +180,15 @@ def dismiss_pending_review(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
+    if current_user.role != "CUSTOMER" or current_user.customer_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Bu işlemi yapma yetkiniz yok.",
+        )
     appointment_id = int(payload.get("appointment_id") or 0)
     appt = db.get(Appointment, appointment_id)
     if appt is not None:
-        if current_user.role == "CUSTOMER" and int(current_user.customer_id or 0) != int(appt.customer_id or 0):
+        if int(current_user.customer_id) != int(appt.customer_id or 0):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Bu işlemi yapma yetkiniz yok.",

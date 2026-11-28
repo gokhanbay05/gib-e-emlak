@@ -14,7 +14,7 @@ from app.core.validators import (
     normalize_tr_search,
     validate_tc_identity_no,
 )
-from app.models import Agency, Customer, Favorite, Property, User
+from app.models import Agency, Appointment, Customer, Favorite, Property, User
 from app.schemas.property import (
     PropertyCreateRequest,
     PropertyStatusUpdateRequest,
@@ -25,6 +25,37 @@ router = APIRouter(
     prefix="/api/properties",
     tags=["Portföy, Detaylı Arama & Yazıcı Çıktısı"],
 )
+
+def _get_authorized_seeker_customer(
+    db: Session,
+    prop: Property,
+    customer_id: int | None,
+    is_owner_agent: bool,
+) -> Customer | None:
+    if customer_id is None or not is_owner_agent:
+        return None
+    seeker = db.get(Customer, customer_id)
+    if seeker is None:
+        return None
+    same_agency = seeker.agency_id is not None and int(seeker.agency_id) == int(prop.agency_id)
+    has_agency_appt = (
+        db.scalar(
+            select(Appointment.id)
+            .where(
+                Appointment.customer_id == seeker.id,
+                Appointment.agency_id == prop.agency_id,
+            )
+            .limit(1)
+        )
+        is not None
+    )
+    if not (same_agency or has_agency_appt):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Bu müşterinin bilgilerini bu ofisin bilgi fişine ekleme yetkiniz yok.",
+        )
+    return seeker
+
 
 VALID_LISTING_TYPES = {"SATILIK", "KIRALIK"}
 VALID_PROPERTY_TYPES = {"DAIRE", "MUSTAKIL", "VILLA", "ISYERI", "ARSA"}
@@ -885,11 +916,7 @@ def get_property_info_sheet_data(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Bilgi fişi üretilecek gayrimenkul ilanı bulunamadı.",
         )
-    seeker = (
-        db.get(Customer, customer_id)
-        if customer_id is not None and can_see_owner
-        else None
-    )
+    seeker = _get_authorized_seeker_customer(db, prop, customer_id, can_see_owner)
     now_str = datetime.now(timezone.utc).strftime("%d.%m.%Y %H:%M")
 
     return {
@@ -947,11 +974,7 @@ def render_property_print_sheet(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Yazdırılacak gayrimenkul ilanı bulunamadı.",
         )
-    seeker = (
-        db.get(Customer, customer_id)
-        if customer_id is not None and is_owner_agent
-        else None
-    )
+    seeker = _get_authorized_seeker_customer(db, prop, customer_id, is_owner_agent)
 
     doc_no = f"GIB-EMLAK-{(agency.id if agency else 1):02d}-{prop.id:04d}"
     generated_at = datetime.now().strftime("%d.%m.%Y %H:%M")

@@ -811,6 +811,45 @@ def create_appointment(
         customer_display_name = (
             f"{existing_crm.first_name} {existing_crm.last_name}".strip()
         )
+    elif is_agent_manual:
+        tc_ok, cleaned_tc, tc_err = validate_tc_identity_no(payload.tc_identity_no or "")
+        if not tc_ok:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"BR-04 Kimlik Doğrulaması: {tc_err}",
+            )
+
+        tc_match = db.scalar(
+            select(Customer)
+            .where(
+                Customer.agency_id == payload.agency_id,
+                Customer.tc_identity_no == cleaned_tc,
+            )
+            .order_by(Customer.id.asc())
+        )
+        if tc_match is not None:
+            customer_id = tc_match.id
+            if payload.customer_phone and payload.customer_phone.strip():
+                tc_match.mobile_phone = payload.customer_phone.strip()
+            tc_match.is_tc_verified = True
+        else:
+            parts = customer_display_name.split()
+            first_name = parts[0] if parts else "Müşteri"
+            last_name = " ".join(parts[1:]) if len(parts) > 1 else "Kaydı"
+            new_cust = Customer(
+                agency_id=payload.agency_id,
+                first_name=first_name,
+                last_name=last_name,
+                mobile_phone=(payload.customer_phone or "").strip(),
+                tc_identity_no=cleaned_tc,
+                is_tc_verified=True,
+                customer_type="ALICI",
+                source="MANUEL_RANDEVU",
+                notes="Danışman manuel randevu oluştururken kaydedildi.",
+            )
+            db.add(new_cust)
+            db.flush()
+            customer_id = new_cust.id
     else:
         tc_ok, cleaned_tc, tc_err = validate_tc_identity_no(payload.tc_identity_no or "")
         if not tc_ok:
@@ -819,50 +858,37 @@ def create_appointment(
                 detail=f"BR-04 Kimlik Doğrulaması: {tc_err}",
             )
 
-        if payload.user_id:
-            linked_user = db.get(User, payload.user_id)
-            if linked_user and linked_user.customer_id:
-                customer_id = linked_user.customer_id
-                existing_cust = db.get(Customer, customer_id)
-                if existing_cust is not None:
-                    if existing_cust.agency_id is None:
-                        existing_cust.agency_id = payload.agency_id
-                    if payload.customer_phone and payload.customer_phone.strip():
-                        existing_cust.mobile_phone = payload.customer_phone.strip()
-                    existing_cust.tc_identity_no = cleaned_tc
-                    existing_cust.is_tc_verified = True
+        linked_user = current_user
+        if linked_user.customer_id:
+            existing_cust = db.get(Customer, linked_user.customer_id)
+            if existing_cust is not None:
+                customer_id = existing_cust.id
+                if existing_cust.agency_id is None:
+                    existing_cust.agency_id = payload.agency_id
+                if payload.customer_phone and payload.customer_phone.strip():
+                    existing_cust.mobile_phone = payload.customer_phone.strip()
+                existing_cust.tc_identity_no = cleaned_tc
+                existing_cust.is_tc_verified = True
 
         if customer_id is None:
-            tc_match = db.scalar(
-                select(Customer)
-                .where(Customer.tc_identity_no == cleaned_tc)
-                .order_by(Customer.id.asc())
+            parts = (customer_display_name or current_user.full_name or "").split()
+            first_name = parts[0] if parts else "Müşteri"
+            last_name = " ".join(parts[1:]) if len(parts) > 1 else "Kaydı"
+            new_cust = Customer(
+                agency_id=payload.agency_id,
+                first_name=first_name,
+                last_name=last_name,
+                mobile_phone=(payload.customer_phone or current_user.phone or "").strip(),
+                email=current_user.email,
+                tc_identity_no=cleaned_tc,
+                is_tc_verified=True,
+                customer_type="ALICI",
+                source="ONLINE_RANDEVU",
+                notes="İlan detay sayfasından T.C. doğrulamalı randevu oluşturdu.",
             )
-            if tc_match is not None:
-                customer_id = tc_match.id
-                if payload.customer_phone and payload.customer_phone.strip():
-                    tc_match.mobile_phone = payload.customer_phone.strip()
-                tc_match.is_tc_verified = True
-            else:
-                parts = customer_display_name.split()
-                first_name = parts[0] if parts else "Müşteri"
-                last_name = " ".join(parts[1:]) if len(parts) > 1 else "Kaydı"
-                new_cust = Customer(
-                    agency_id=payload.agency_id,
-                    first_name=first_name,
-                    last_name=last_name,
-                    mobile_phone=payload.customer_phone.strip(),
-                    tc_identity_no=cleaned_tc,
-                    is_tc_verified=True,
-                    customer_type="ALICI",
-                    source="ONLINE_RANDEVU",
-                    notes="İlan detay sayfasından T.C. doğrulamalı randevu oluşturdu.",
-                )
-                db.add(new_cust)
-                db.flush()
-                customer_id = new_cust.id
-
-        if linked_user is not None and not linked_user.customer_id:
+            db.add(new_cust)
+            db.flush()
+            customer_id = new_cust.id
             linked_user.customer_id = customer_id
 
     # BR-5.6: Müşterinin aynı emlak ofisinde aynı anda en fazla 3 bekleyen talebi olabilir
@@ -1227,9 +1253,36 @@ def update_appointment_details(
     start_utc = _ensure_utc(appt.start_time)
     end_utc = _ensure_utc(appt.end_time)
     became_cancelled = False
+    became_approved = False
+    dropped_other_pending: list[Appointment] = []
 
-    if payload.status and payload.status in {"AKTIF", "TAMAMLANDI", "IPTAL_EDILDI"}:
+    if payload.status and payload.status != appt.status:
+        if appt.status in {"TAMAMLANDI", "IPTAL_EDILDI", "DUSTU"}:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Sonuçlanmış ('{appt.status}') durumdaki randevu '{payload.status}' durumuna geçirilemez.",
+            )
+
+        if payload.status not in {"AKTIF", "TAMAMLANDI", "IPTAL_EDILDI"}:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Geçersiz randevu durum geçişi: {payload.status}",
+            )
+
         if payload.status == "AKTIF" and appt.status != "AKTIF":
+            if appt.status == "ONAY_BEKLIYOR":
+                db.execute(
+                    text("SELECT pg_advisory_xact_lock(:lock_key)"),
+                    {"lock_key": 500000 + int(appt.agency_id)},
+                )
+                _expire_stale_pending_appointments(db, commit=False)
+                db.refresh(appt)
+                if appt.status != "ONAY_BEKLIYOR":
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"Bu randevu şu an '{appt.status}' durumunda olduğu için onaylanamaz.",
+                    )
+
             active_conflicts = list(
                 db.scalars(
                     select(Appointment).where(
@@ -1266,6 +1319,27 @@ def update_appointment_details(
                         status_code=status.HTTP_409_CONFLICT,
                         detail="BR-5.5 / NFR-5.1: Bu saat dilimi danışman için manuel olarak kapatılmıştır.",
                     )
+
+            if appt.status == "ONAY_BEKLIYOR":
+                other_pending = list(
+                    db.scalars(
+                        select(Appointment).where(
+                            Appointment.agency_id == appt.agency_id,
+                            Appointment.advisor_name == appt.advisor_name,
+                            Appointment.status == "ONAY_BEKLIYOR",
+                            Appointment.id != appt.id,
+                        )
+                    ).all()
+                )
+                for other in other_pending:
+                    if (
+                        _ensure_utc(other.start_time) < end_utc
+                        and _ensure_utc(other.end_time) > start_utc
+                    ):
+                        other.status = "DUSTU"
+                        dropped_other_pending.append(other)
+                became_approved = True
+
         if payload.status == "IPTAL_EDILDI" and appt.status == "ONAY_BEKLIYOR":
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -1301,6 +1375,12 @@ def update_appointment_details(
 
     db.commit()
     db.refresh(appt)
+    if became_approved:
+        _send_appointment_emails(db, appt, "APPROVED")
+        for other in dropped_other_pending:
+            _send_appointment_emails(
+                db, other, "DROPPED", "Aynı saat dilimine başka bir randevu onaylandı (BR-5.5)."
+            )
     if became_cancelled:
         _send_appointment_emails(db, appt, "CANCELLED")
     return {

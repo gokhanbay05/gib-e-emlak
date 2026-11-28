@@ -43,6 +43,7 @@ export function AiSearchModal({
   const [criteriaChips, setCriteriaChips] = useState<AiCriterionChip[]>([]);
   const [excludedKeys, setExcludedKeys] = useState<string[]>([]);
   const [isExactMatch, setIsExactMatch] = useState(true);
+  const [guidanceMessage, setGuidanceMessage] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
 
   const runAiQuery = async (text: string, nextExcluded: string[] = []) => {
@@ -58,6 +59,7 @@ export function AiSearchModal({
       return;
     }
     setValidationError(null);
+    setGuidanceMessage(null);
     setSubmittedQuery(cleaned);
     setExcludedKeys(nextExcluded);
     if (nextExcluded.length === 0) setPrompt('');
@@ -67,8 +69,10 @@ export function AiSearchModal({
       setResults(res.recommendations);
       setCriteriaChips(res.extracted_criteria ?? []);
       setIsExactMatch(res.is_exact_match !== false);
+      setGuidanceMessage(res.message ?? null);
     } catch (err) {
       setResults([]);
+      setGuidanceMessage(null);
       setValidationError(
         err instanceof Error
           ? err.message
@@ -283,11 +287,31 @@ export function AiSearchModal({
                     </div>
                   )}
 
-                  <div style={{ fontSize: '13.5px', fontWeight: 700 }}>
-                    {isExactMatch
-                      ? `Talebinizle eşleşen ${results.length} gayrimenkul önerisi bulundu:`
-                      : `Tam eşleşme bulunamadı — Kriterlerinize en yakın Benzer İlanlar (${results.length}):`}
-                  </div>
+                  {guidanceMessage && (
+                    <div
+                      role="status"
+                      style={{
+                        padding: '12px 14px',
+                        borderRadius: '12px',
+                        border: '1px solid rgba(245, 158, 11, 0.35)',
+                        backgroundColor: 'rgba(245, 158, 11, 0.1)',
+                        color: 'var(--color-text-body)',
+                        fontSize: '13px',
+                        lineHeight: 1.5,
+                        fontWeight: 500,
+                      }}
+                    >
+                      {guidanceMessage}
+                    </div>
+                  )}
+
+                  {(results.length > 0 || !guidanceMessage) && (
+                    <div style={{ fontSize: '13.5px', fontWeight: 700 }}>
+                      {isExactMatch
+                        ? `Talebinizle eşleşen ${results.length} gayrimenkul önerisi bulundu:`
+                        : `Tam eşleşme bulunamadı — Kriterlerinize en yakın Benzer İlanlar (${results.length}):`}
+                    </div>
+                  )}
                   {results.map((item) => {
                     const p = item.property;
                     const img = getPropertyGallery(p)[0];

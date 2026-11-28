@@ -26,7 +26,7 @@ from app.models import (
 from app.schemas.agency import AgencySellRequestCreate, AgencyUpdateRequest
 
 VALID_SELL_LISTING_TYPES = {"SATILIK", "KIRALIK"}
-VALID_SELL_PROPERTY_TYPES = {"DAIRE", "VILLA", "ISYERI", "ARSA"}
+VALID_SELL_PROPERTY_TYPES = {"DAIRE", "MUSTAKIL", "VILLA", "ISYERI", "ARSA"}
 
 _SELL_REQUEST_NOTES_RE = re.compile(
     r"^\[EV SATIŞ/KİRALAMA BAŞVURUSU\]\s+"
@@ -611,7 +611,7 @@ def create_agency_advisor_account(
             )
         formatted_phone = normalized_phone
 
-    existing_user = db.scalar(select(User).where(User.email == email))
+    existing_user = db.scalar(select(User).where(func.lower(User.email) == email))
     if existing_user is not None:
         raise HTTPException(status_code=409, detail="Bu e-posta adresi zaten sistemde kayıtlı.")
 

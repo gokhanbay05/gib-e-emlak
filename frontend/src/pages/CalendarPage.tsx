@@ -1077,7 +1077,9 @@ export function CalendarPage({
                     selectedAppt.status === 'IPTAL_EDILDI'
                       ? [{ value: 'IPTAL_EDILDI', label: 'İptal Edildi' }]
                       : []),
-                    { value: 'DUSTU', label: 'Düştü (Onay Süresi Doldu)' },
+                    ...(selectedAppt.status === 'DUSTU'
+                      ? [{ value: 'DUSTU', label: 'Düştü (Onay Süresi Doldu)' }]
+                      : []),
                   ]}
                 />
 

@@ -781,6 +781,7 @@ def update_user_profile(
             },
         )
 
+    prev_full_name = (user.full_name or "").strip()
     user.full_name = f"{first_name} {last_name}"
     user.email = normalized_email
     user.phone = formatted_phone
@@ -799,7 +800,7 @@ def update_user_profile(
 
     if user.agency_id:
         ag = db.get(Agency, user.agency_id)
-        if ag:
+        if ag and (ag.authorized_person or "").strip().lower() == prev_full_name.lower():
             ag.authorized_person = user.full_name
             ag.mobile_phone = formatted_phone
 

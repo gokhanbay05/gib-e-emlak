@@ -307,12 +307,14 @@ export function fetchAiPropertyRecommendations(
   engine: string;
   extracted_criteria?: AiCriterionChip[];
   is_exact_match?: boolean;
+  message?: string | null;
   recommendations: AiRecommendationItem[];
 }> {
   return apiRequest<{
     engine: string;
     extracted_criteria?: AiCriterionChip[];
     is_exact_match?: boolean;
+    message?: string | null;
     recommendations: AiRecommendationItem[];
   }>('/api/properties/ai-recommend', {
     method: 'POST',
