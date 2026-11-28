@@ -440,7 +440,8 @@ export function AgencyStorefrontPage({
                   onChange={setPropertyTypeFilter}
                   options={[
                     { value: 'ALL', label: 'Emlak Türü: Tümü' },
-                    { value: 'DAIRE', label: 'Konut / Daire' },
+                    { value: 'DAIRE', label: 'Daire' },
+                    { value: 'MUSTAKIL', label: 'Müstakil Ev' },
                     { value: 'VILLA', label: 'Villa' },
                     { value: 'ISYERI', label: 'İşyeri' },
                     { value: 'ARSA', label: 'Arsa' },
