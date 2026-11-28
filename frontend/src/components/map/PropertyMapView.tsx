@@ -65,7 +65,7 @@ function getPropertyCoords(p: PropertyRecord): { lat: number; lng: number } {
   return { lat: base.lat + offsetLat, lng: base.lng + offsetLng };
 }
 
-// API Key varsa GeoSocial'daki gibi MapTiler vektör stili kullanılır; yoksa güvenilir Raster OpenStreetMap/CARTO stili yüklenir
+// API Key varsa GeoSocial'daki gibi MapTiler vektör stili kullanılır; yoksa anahtarsız OpenStreetMap raster stili yüklenir
 const MAPTILER_KEY = (
   import.meta as unknown as { env?: Record<string, string | undefined> }
 ).env?.VITE_MAPTILER_KEY?.trim();
@@ -73,24 +73,20 @@ const MAPTILER_KEY = (
 const FALLBACK_RASTER_STYLE: StyleSpecification = {
   version: 8,
   sources: {
-    'osm-carto': {
+    'osm-standard': {
       type: 'raster',
-      tiles: [
-        'https://a.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png',
-        'https://b.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png',
-        'https://c.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}@2x.png',
-      ],
+      tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
       tileSize: 256,
-      attribution: '© OpenStreetMap contributors © CARTO',
+      attribution: '© OpenStreetMap contributors',
     },
   },
   layers: [
     {
-      id: 'osm-carto-layer',
+      id: 'osm-standard-layer',
       type: 'raster',
-      source: 'osm-carto',
+      source: 'osm-standard',
       minzoom: 0,
-      maxzoom: 20,
+      maxzoom: 19,
     },
   ],
 };
