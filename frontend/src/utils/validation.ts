@@ -35,6 +35,12 @@ const commonRegisterFields = {
     const d = extractDigits(v);
     return d.length === 11 && d.startsWith('05');
   }, 'Geçerli bir cep telefonu giriniz (Örn: 0 (532) 123 45 67).'),
+  kvkk_accepted: z
+    .boolean()
+    .refine(
+      (v) => v === true,
+      'BR-1.6: KVKK Aydınlatma Metni ve Açık Rıza onaylanmalıdır.',
+    ),
 };
 
 export const registerCustomerSchema = z.object(commonRegisterFields);
@@ -55,7 +61,8 @@ export const registerAgentSchema = z.object({
   agency_name: z
     .string()
     .trim()
-    .min(3, 'Emlak ofisi ismi en az 3 karakter olmalıdır.'),
+    .min(3, 'Emlak ofisi ismi en az 3 karakter olmalıdır.')
+    .max(100, 'Emlak ofisi ismi en fazla 100 karakter olabilir.'),
   office_phone: z.string().refine((v) => {
     const d = extractDigits(v);
     return d.length === 11 && d.startsWith('0');
@@ -76,6 +83,22 @@ export const loginSchema = z.object({
     .min(1, 'E-posta adresi zorunludur.')
     .email('Lütfen geçerli bir e-posta adresi giriniz.'),
   login_password: z.string().min(1, 'Şifre alanı zorunludur.'),
+});
+
+export const forgotPasswordSchema = z.object({
+  forgot_email: z
+    .string()
+    .trim()
+    .min(1, 'E-posta adresi zorunludur.')
+    .email('Lütfen geçerli bir e-posta adresi giriniz.'),
+});
+
+export const resetPasswordSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .refine((v) => /^\d{6}$/.test(v), '6 haneli doğrulama kodunu giriniz.'),
+  new_password: commonRegisterFields.password,
 });
 
 export const agencyProfileSchema = z.object({

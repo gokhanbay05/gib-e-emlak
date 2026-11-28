@@ -33,6 +33,8 @@ export interface UserSession {
   phone: string;
   role: 'AGENT' | 'CUSTOMER' | 'VISITOR';
   avatar_url?: string;
+  is_email_verified?: boolean;
+  kvkk_accepted?: boolean;
   agency: SessionAgency | null;
   customer: SessionCustomer | null;
 }
@@ -85,6 +87,7 @@ export interface CustomerRecord {
   home_phone: string;
   email: string;
   tc_identity_no: string;
+  tc_identity_masked?: string;
   is_tc_verified: boolean;
   customer_type: CustomerType;
   source: string;
@@ -213,6 +216,7 @@ export interface PropertyOwnerSummary {
   home_phone?: string;
   email?: string;
   tc_identity_no: string;
+  tc_identity_masked?: string;
   is_tc_verified: boolean;
   customer_type: string;
 }

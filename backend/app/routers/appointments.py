@@ -4,6 +4,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.security import (
+    assert_agency_access,
+    get_current_user,
+    get_optional_user,
+    require_agent,
+)
 from app.core.validators import validate_tc_identity_no
 from app.models import (
     Agency,
@@ -108,7 +114,7 @@ def serialize_appointment(appt: Appointment, db: Session) -> dict:
     }
 
 
-def serialize_blocked_slot(slot: BlockedSlot) -> dict:
+def serialize_blocked_slot(slot: BlockedSlot, include_reason: bool = True) -> dict:
     """Manuel kapatılmış saat dilimi kaydını JSON sözlüğüne dönüştürür."""
     return {
         "id": slot.id,
@@ -116,10 +122,43 @@ def serialize_blocked_slot(slot: BlockedSlot) -> dict:
         "advisor_name": slot.advisor_name or "Selim Karahan",
         "start_time": _ensure_utc(slot.start_time).isoformat(),
         "end_time": _ensure_utc(slot.end_time).isoformat(),
-        "reason": slot.reason,
+        "reason": slot.reason if include_reason else "Müsait Değil",
         "created_at": (
             _ensure_utc(slot.created_at).isoformat() if slot.created_at else ""
         ),
+    }
+
+
+def _serialize_public_slot_appointment(appt: Appointment) -> dict:
+    """NFR-5.3: Ziyaretçi/diğer müşteriler için PII içermeyen yalnızca dolu saat dilimi döner."""
+    start_utc = _ensure_utc(appt.start_time)
+    end_utc = _ensure_utc(appt.end_time)
+    return {
+        "id": appt.id,
+        "agency_id": appt.agency_id,
+        "agency_name": "",
+        "property_id": None,
+        "property_title": "",
+        "property_location": "",
+        "customer_id": 0,
+        "customer_name": "",
+        "customer_phone": "",
+        "customer_type": "",
+        "advisor_name": appt.advisor_name or "Selim Karahan",
+        "appointment_type": appt.appointment_type,
+        "purpose": "",
+        "start_time": start_utc.isoformat(),
+        "end_time": end_utc.isoformat(),
+        "status": appt.status,
+        "meeting_notes": "",
+        "rating_dismissed": False,
+        "rating_submitted": False,
+        "cancelled_by": "",
+        "cancel_reason": "",
+        "cancelled_at": None,
+        "can_cancel": False,
+        "hours_until_start": 0,
+        "created_at": "",
     }
 
 
@@ -130,9 +169,23 @@ def get_calendar_overview(
     advisor_name: str | None = Query(default=None),
     start_date: str | None = Query(default=None),
     end_date: str | None = Query(default=None),
+    current_user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ) -> dict:
     """Seçilen emlak işletmesinin/danışmanın randevularını ve manuel kapalı saatlerini getirir."""
+    if customer_id is not None:
+        if current_user is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Randevularınızı görüntülemek için oturum açmalısınız.",
+            )
+        if current_user.role == "CUSTOMER" and int(current_user.customer_id or 0) != int(customer_id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="NFR-5.3: Başka müşterilerin randevu bilgilerini görüntüleyemezsiniz.",
+            )
+        if current_user.role == "AGENT":
+            assert_agency_access(current_user, agency_id)
     range_start: datetime | None = None
     range_end: datetime | None = None
 
@@ -207,12 +260,30 @@ def get_calendar_overview(
         1 for a in filtered_appointments if a.status == "IPTAL_EDILDI"
     )
 
+    is_owning_agent = bool(
+        current_user
+        and current_user.role == "AGENT"
+        and int(current_user.agency_id or 0) == int(agency_id)
+    )
+    is_owning_customer = bool(
+        customer_id is not None
+        and current_user
+        and int(current_user.customer_id or 0) == int(customer_id)
+    )
+    can_view_details = is_owning_agent or is_owning_customer
+
     return {
         "agency_id": agency_id,
         "appointments": [
-            serialize_appointment(appt, db) for appt in filtered_appointments
+            serialize_appointment(appt, db)
+            if can_view_details
+            else _serialize_public_slot_appointment(appt)
+            for appt in filtered_appointments
         ],
-        "blocked_slots": [serialize_blocked_slot(slot) for slot in filtered_slots],
+        "blocked_slots": [
+            serialize_blocked_slot(slot, include_reason=is_owning_agent)
+            for slot in filtered_slots
+        ],
         "counts": {
             "total_appointments": len(filtered_appointments),
             "active_appointments": active_count,
@@ -244,12 +315,14 @@ def list_blocked_slots(
 @router.post("/blocked-slots", status_code=status.HTTP_201_CREATED)
 def create_blocked_slot(
     payload: BlockedSlotCreateRequest,
+    current_user: User = Depends(require_agent),
     db: Session = Depends(get_db),
 ) -> dict:
     """
     Belirtilen saat aralığını manuel kapatır.
     BR-06: Seçilen aralıkta AKTIF randevu varsa kapatma işlemini engeller.
     """
+    assert_agency_access(current_user, payload.agency_id)
     agency = db.get(Agency, payload.agency_id)
     if agency is None:
         raise HTTPException(
@@ -358,6 +431,7 @@ def create_blocked_slot(
 @router.delete("/blocked-slots/{slot_id}")
 def delete_blocked_slot(
     slot_id: int,
+    current_user: User = Depends(require_agent),
     db: Session = Depends(get_db),
 ) -> dict:
     """Manuel olarak kapatılmış bir saat diliminin kilidini açar."""
@@ -367,6 +441,7 @@ def delete_blocked_slot(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Manuel kapatılmış saat dilimi kaydı bulunamadı.",
         )
+    assert_agency_access(current_user, slot.agency_id)
 
     db.delete(slot)
     db.commit()
@@ -379,9 +454,15 @@ def delete_blocked_slot(
 @router.post("", status_code=status.HTTP_201_CREATED)
 def create_appointment(
     payload: AppointmentCreateRequest,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
     """Müşteri için seçilen emlak ofisi ve ilana randevu oluşturur."""
+    if current_user.role == "CUSTOMER" and payload.user_id and int(payload.user_id) != int(current_user.id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Başka bir kullanıcı adına randevu oluşturamazsınız.",
+        )
     agency = db.get(Agency, payload.agency_id)
     if agency is None:
         raise HTTPException(
@@ -547,6 +628,7 @@ def create_appointment(
 def cancel_appointment(
     appointment_id: int,
     payload: AppointmentCancelRequest | None = Body(default=None),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
     """Randevuyu iptal eder (Randevuya 6 saatten az kaldıysa iptal engellenir)."""
@@ -555,6 +637,17 @@ def cancel_appointment(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Randevu kaydı bulunamadı.",
+        )
+
+    is_owner_customer = int(current_user.customer_id or 0) == int(appt.customer_id)
+    is_owner_agent = (
+        current_user.role == "AGENT"
+        and int(current_user.agency_id or 0) == int(appt.agency_id)
+    )
+    if not (is_owner_customer or is_owner_agent):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Yalnızca kendi randevunuzu iptal edebilirsiniz.",
         )
 
     start_utc = _ensure_utc(appt.start_time)
@@ -582,9 +675,11 @@ def cancel_appointment(
 @router.get("/cancelled-pending")
 def get_pending_cancellation_notice(
     agency_id: int = Query(...),
+    current_user: User = Depends(require_agent),
     db: Session = Depends(get_db),
 ) -> dict:
     """Müşteri tarafından iptal edilmiş ve danışman tarafından henüz onaylanmamış ilk randevuyu döner."""
+    assert_agency_access(current_user, agency_id)
     appt = db.scalar(
         select(Appointment)
         .where(
@@ -604,6 +699,7 @@ def get_pending_cancellation_notice(
 @router.post("/{appointment_id}/dismiss-cancel-notice")
 def dismiss_cancellation_notice(
     appointment_id: int,
+    current_user: User = Depends(require_agent),
     db: Session = Depends(get_db),
 ) -> dict:
     appt = db.get(Appointment, appointment_id)
@@ -612,6 +708,7 @@ def dismiss_cancellation_notice(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Randevu kaydı bulunamadı.",
         )
+    assert_agency_access(current_user, appt.agency_id)
     appt.cancel_ack_dismissed = True
     db.commit()
     return {"message": "İptal bildirimi kapatıldı."}
@@ -642,6 +739,7 @@ def check_property_chat_access(
 def update_appointment_details(
     appointment_id: int,
     payload: AppointmentUpdateRequest,
+    current_user: User = Depends(require_agent),
     db: Session = Depends(get_db),
 ) -> dict:
     """Takvim içinden randevu durumunu ve görüşme notunu günceller."""
@@ -651,6 +749,7 @@ def update_appointment_details(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Randevu kaydı bulunamadı.",
         )
+    assert_agency_access(current_user, appt.agency_id)
 
     if payload.status and payload.status in {"AKTIF", "TAMAMLANDI", "IPTAL_EDILDI"}:
         appt.status = payload.status

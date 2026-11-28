@@ -7,12 +7,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.security import assert_agency_access, get_optional_user, require_agent
 from app.core.validators import (
     DEFAULT_PROPERTY_IMAGES,
+    mask_tc_identity,
     normalize_tr_search,
     validate_tc_identity_no,
 )
-from app.models import Agency, Customer, Property
+from app.models import Agency, Customer, Property, User
 from app.schemas.property import (
     PropertyCreateRequest,
     PropertyStatusUpdateRequest,
@@ -244,8 +246,14 @@ def _resolve_property_coords(prop: Property) -> tuple[float, float]:
     return round(base[0] + lat_jitter, 5), round(base[1] + lng_jitter, 5)
 
 
-def serialize_property(prop: Property, db: Session) -> dict:
-    owner = prop.owner_customer or db.get(Customer, prop.owner_customer_id)
+def serialize_property(
+    prop: Property, db: Session, include_owner: bool = False
+) -> dict:
+    owner = (
+        (prop.owner_customer or db.get(Customer, prop.owner_customer_id))
+        if include_owner
+        else None
+    )
     agency = prop.agency or db.get(Agency, prop.agency_id)
     gallery = _build_property_gallery(prop)
     features = _parse_property_features(prop)
@@ -313,10 +321,11 @@ def serialize_property(prop: Property, db: Session) -> dict:
                 "home_phone": owner.home_phone or "",
                 "email": owner.email or "",
                 "tc_identity_no": owner.tc_identity_no or "",
+                "tc_identity_masked": mask_tc_identity(owner.tc_identity_no),
                 "is_tc_verified": owner.is_tc_verified,
                 "customer_type": owner.customer_type,
             }
-            if owner
+            if include_owner and owner
             else None
         ),
         "agency": serialize_agency_summary(agency),
@@ -462,6 +471,7 @@ def list_properties(
     search: str | None = Query(default=None),
     sort_by: str = Query(default="created_at"),
     sort_dir: str = Query(default="desc"),
+    current_user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ) -> dict:
     stmt = select(Property).order_by(Property.created_at.desc(), Property.id.desc())
@@ -548,12 +558,19 @@ def list_properties(
         q = normalize_tr_search(search.strip())
         matched: list[Property] = []
         for p in filtered:
-            owner = p.owner_customer or db.get(Customer, p.owner_customer_id)
-            owner_name = f"{owner.first_name} {owner.last_name}" if owner else ""
-            owner_phone = owner.mobile_phone if owner else ""
+            can_see_owner = bool(
+                current_user
+                and current_user.role == "AGENT"
+                and current_user.agency_id == p.agency_id
+            )
+            owner_text = ""
+            if can_see_owner:
+                owner = p.owner_customer or db.get(Customer, p.owner_customer_id)
+                if owner:
+                    owner_text = f"{owner.first_name} {owner.last_name} {owner.mobile_phone}"
             haystack = normalize_tr_search(
                 f"{p.title} {p.city} {p.district} {p.neighborhood} "
-                f"{p.address_detail} {p.agent_description} {owner_name} {owner_phone}"
+                f"{p.address_detail} {p.agent_description} {owner_text}"
             )
             if q in haystack:
                 matched.append(p)
@@ -577,7 +594,18 @@ def list_properties(
         )
 
     return {
-        "properties": [serialize_property(p, db) for p in filtered],
+        "properties": [
+            serialize_property(
+                p,
+                db,
+                include_owner=bool(
+                    current_user
+                    and current_user.role == "AGENT"
+                    and current_user.agency_id == p.agency_id
+                ),
+            )
+            for p in filtered
+        ],
         "counts": counts,
     }
 
@@ -586,6 +614,7 @@ def list_properties(
 def get_property_info_sheet_data(
     property_id: int,
     customer_id: int | None = Query(default=None),
+    current_user: User | None = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ) -> dict:
     """BR-05: Yazıcı / PDF Kurumsal Bilgi Fişi verisini tek pakette döner."""
@@ -596,13 +625,22 @@ def get_property_info_sheet_data(
             detail="Bilgi fişi üretilecek gayrimenkul ilanı bulunamadı.",
         )
 
-    seeker = db.get(Customer, customer_id) if customer_id is not None else None
+    can_see_owner = bool(
+        current_user
+        and current_user.role == "AGENT"
+        and current_user.agency_id == prop.agency_id
+    )
+    seeker = (
+        db.get(Customer, customer_id)
+        if customer_id is not None and can_see_owner
+        else None
+    )
     now_str = datetime.now(timezone.utc).strftime("%d.%m.%Y %H:%M")
 
     return {
         "document_no": f"GIB-EMLAK-{prop.agency_id:02d}-{prop.id:04d}",
         "generated_at": now_str,
-        "property": serialize_property(prop, db),
+        "property": serialize_property(prop, db, include_owner=can_see_owner),
         "seeker_customer": (
             {
                 "id": seeker.id,
@@ -611,7 +649,7 @@ def get_property_info_sheet_data(
                 "mobile_phone": seeker.mobile_phone,
                 "home_phone": seeker.home_phone or "",
                 "email": seeker.email or "",
-                "tc_identity_no": seeker.tc_identity_no or "",
+                "tc_identity_masked": mask_tc_identity(seeker.tc_identity_no),
                 "notes": seeker.notes or "",
             }
             if seeker
@@ -642,7 +680,6 @@ def render_property_print_sheet(
         )
 
     agency = prop.agency or db.get(Agency, prop.agency_id)
-    owner = prop.owner_customer or db.get(Customer, prop.owner_customer_id)
     seeker = db.get(Customer, customer_id) if customer_id is not None else None
 
     doc_no = f"GIB-EMLAK-{(agency.id if agency else 1):02d}-{prop.id:04d}"
@@ -687,16 +724,7 @@ def render_property_print_sheet(
     heating_label = e(HEATING_LABELS.get(prop.heating_type, prop.heating_type))
     status_label = e(STATUS_LABELS.get(prop.status, prop.status))
     price_str = e(_format_try_currency(float(prop.price)))
-
-    owner_name = (
-        e(f"{owner.first_name} {owner.last_name}".strip()) if owner else "-"
-    )
-    owner_phone = e(owner.mobile_phone) if owner else "-"
-    owner_tc = (
-        e(f"{owner.tc_identity_no} (BR-04 Doğrulandı)")
-        if owner and owner.tc_identity_no
-        else "Doğrulandı"
-    )
+    advisor_display = e((prop.advisor_name or "").strip() or (agency.authorized_person if agency else "-"))
 
     if seeker is not None:
         seeker_name = e(f"{seeker.first_name} {seeker.last_name}".strip())
@@ -987,11 +1015,11 @@ def render_property_print_sheet(
         <p><strong>E-Posta:</strong> {seeker_email}</p>
       </div>
       <div class="section" style="margin-bottom:0;">
-        <h3>Mülk Sahibi ve Kimlik Doğrulama</h3>
-        <p><strong>Mülk Sahibi:</strong> {owner_name}</p>
-        <p><strong>İletişim:</strong> {owner_phone}</p>
-        <p><strong>T.C. Kimlik Kontrolü:</strong> {owner_tc}</p>
-        <p><strong>Sorumlu Danışman:</strong> {agency_auth} ({agency_phone})</p>
+        <h3>Sorumlu Emlak Ofisi ve Danışman</h3>
+        <p><strong>İşletme:</strong> {agency_name}</p>
+        <p><strong>Sorumlu Danışman:</strong> {advisor_display}</p>
+        <p><strong>İletişim:</strong> {agency_phone} · {agency_mobile}</p>
+        <p><strong>Adres:</strong> {agency_address}</p>
       </div>
     </div>
 
@@ -1014,20 +1042,32 @@ def render_property_print_sheet(
 
 
 @router.get("/{property_id}")
-def get_property_detail(property_id: int, db: Session = Depends(get_db)) -> dict:
+def get_property_detail(
+    property_id: int,
+    current_user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+) -> dict:
     prop = db.get(Property, property_id)
     if prop is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Gayrimenkul ilanı bulunamadı.",
         )
-    return {"property": serialize_property(prop, db)}
+    include_owner = bool(
+        current_user
+        and current_user.role == "AGENT"
+        and current_user.agency_id == prop.agency_id
+    )
+    return {"property": serialize_property(prop, db, include_owner=include_owner)}
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
 def create_property(
-    payload: PropertyCreateRequest, db: Session = Depends(get_db)
+    payload: PropertyCreateRequest,
+    current_user: User = Depends(require_agent),
+    db: Session = Depends(get_db),
 ) -> dict:
+    assert_agency_access(current_user, payload.agency_id)
     owner, cleaned_tc = _validate_and_resolve_property(
         payload=payload, agency_id=payload.agency_id, db=db
     )
@@ -1107,7 +1147,7 @@ def create_property(
 
     return {
         "message": "Gayrimenkul ilanı kimlik doğrulaması yapılarak portföye eklendi.",
-        "property": serialize_property(new_prop, db),
+        "property": serialize_property(new_prop, db, include_owner=True),
     }
 
 
@@ -1115,6 +1155,7 @@ def create_property(
 def update_property(
     property_id: int,
     payload: PropertyUpdateRequest,
+    current_user: User = Depends(require_agent),
     db: Session = Depends(get_db),
 ) -> dict:
     import json
@@ -1125,6 +1166,7 @@ def update_property(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Güncellenecek gayrimenkul ilanı bulunamadı.",
         )
+    assert_agency_access(current_user, prop.agency_id)
 
     if payload.agency_id is not None and payload.agency_id != prop.agency_id:
         raise HTTPException(
@@ -1195,7 +1237,7 @@ def update_property(
 
     return {
         "message": "Gayrimenkul ilanı başarıyla güncellendi.",
-        "property": serialize_property(prop, db),
+        "property": serialize_property(prop, db, include_owner=True),
     }
 
 
@@ -1203,6 +1245,7 @@ def update_property(
 def update_property_status(
     property_id: int,
     payload: PropertyStatusUpdateRequest,
+    current_user: User = Depends(require_agent),
     db: Session = Depends(get_db),
 ) -> dict:
     prop = db.get(Property, property_id)
@@ -1211,6 +1254,7 @@ def update_property_status(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Durumu güncellenecek gayrimenkul ilanı bulunamadı.",
         )
+    assert_agency_access(current_user, prop.agency_id)
 
     next_status = payload.status.strip().upper()
     if next_status not in VALID_STATUSES:

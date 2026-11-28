@@ -4,6 +4,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.security import assert_agency_access, get_current_user
 from app.models import (
     Agency,
     AgencyReview,
@@ -52,12 +53,18 @@ def list_agency_reviews(agency_id: int, db: Session = Depends(get_db)) -> dict:
 @router.get("/api/reviews/pending")
 def get_pending_review_for_customer(
     customer_id: int = Query(...),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
     """
     Tamamlandı ('TAMAMLANDI') durumunda olan ancak henüz değerlendirilmemiş
     ve 'Bir daha gösterme' (rating_dismissed=True) seçilmemiş ilk randevuyu döner.
     """
+    if current_user.role == "CUSTOMER" and int(current_user.customer_id or 0) != int(customer_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Başka bir müşterinin değerlendirme bildirimlerine erişemezsiniz.",
+        )
     appt = db.scalar(
         select(Appointment)
         .where(
@@ -88,11 +95,15 @@ def get_pending_review_for_customer(
 
 
 @router.post("/api/reviews", status_code=status.HTTP_201_CREATED)
-def submit_agency_review(payload: dict, db: Session = Depends(get_db)) -> dict:
+def submit_agency_review(
+    payload: dict,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
     appointment_id = payload.get("appointment_id")
     rating = int(payload.get("rating") or 5)
     comment = str(payload.get("comment") or "").strip()
-    user_id = payload.get("user_id")
+    user_id = current_user.id
 
     if rating < 1 or rating > 5:
         raise HTTPException(
@@ -105,6 +116,11 @@ def submit_agency_review(payload: dict, db: Session = Depends(get_db)) -> dict:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Değerlendirilecek randevu kaydı bulunamadı.",
+        )
+    if current_user.role == "CUSTOMER" and int(current_user.customer_id or 0) != int(appt.customer_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Yalnızca kendi randevunuzu değerlendirebilirsiniz.",
         )
     if appt.status != "TAMAMLANDI":
         raise HTTPException(
@@ -148,10 +164,19 @@ def submit_agency_review(payload: dict, db: Session = Depends(get_db)) -> dict:
 
 
 @router.post("/api/reviews/dismiss")
-def dismiss_pending_review(payload: dict, db: Session = Depends(get_db)) -> dict:
+def dismiss_pending_review(
+    payload: dict,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
     appointment_id = int(payload.get("appointment_id") or 0)
     appt = db.get(Appointment, appointment_id)
     if appt is not None:
+        if current_user.role == "CUSTOMER" and int(current_user.customer_id or 0) != int(appt.customer_id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Bu işlemi yapma yetkiniz yok.",
+            )
         appt.rating_dismissed = True
         db.commit()
     return {"message": "Bu görüşme için değerlendirme hatırlatıcısı kapatıldı."}
@@ -216,6 +241,7 @@ def list_chat_threads(
     role: str = Query(...),
     agency_id: int | None = Query(default=None),
     customer_id: int | None = Query(default=None),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
     stmt = select(ChatThread).order_by(ChatThread.updated_at.desc(), ChatThread.id.desc())
@@ -223,10 +249,15 @@ def list_chat_threads(
     if upper_role == "CUSTOMER":
         if customer_id is None:
             return {"threads": []}
+        if current_user.role != "CUSTOMER" or int(current_user.customer_id or 0) != int(customer_id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Yalnızca kendi mesajlarınızı görüntüleyebilirsiniz.",
+            )
         stmt = stmt.where(ChatThread.customer_id == customer_id)
     elif upper_role == "AGENT":
-        if agency_id is not None:
-            stmt = stmt.where(ChatThread.agency_id == agency_id)
+        assert_agency_access(current_user, agency_id)
+        stmt = stmt.where(ChatThread.agency_id == current_user.agency_id)
     else:
         return {"threads": []}
 
@@ -236,7 +267,9 @@ def list_chat_threads(
 
 @router.post("/api/chat/threads", status_code=status.HTTP_201_CREATED)
 def ensure_or_create_chat_thread(
-    payload: dict, db: Session = Depends(get_db)
+    payload: dict,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ) -> dict:
     """
     Sohbet odası açma kuralı:
@@ -247,6 +280,14 @@ def ensure_or_create_chat_thread(
     customer_id = int(payload.get("customer_id") or 0)
     property_id = payload.get("property_id")
     advisor_name = str(payload.get("advisor_name") or "Selim Karahan").strip()
+
+    if current_user.role == "CUSTOMER" and int(current_user.customer_id or 0) != customer_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Başka bir müşteri adına sohbet odası açamazsınız.",
+        )
+    if current_user.role == "AGENT":
+        assert_agency_access(current_user, agency_id)
 
     cust = db.get(Customer, customer_id)
     if cust is None:
@@ -294,8 +335,35 @@ def ensure_or_create_chat_thread(
     return {"thread": _serialize_thread(thread, db)}
 
 
+def _assert_thread_participant(thread: ChatThread, current_user: User) -> None:
+    is_customer = (
+        current_user.role == "CUSTOMER"
+        and int(current_user.customer_id or 0) == int(thread.customer_id)
+    )
+    is_agent = (
+        current_user.role == "AGENT"
+        and int(current_user.agency_id or 0) == int(thread.agency_id)
+    )
+    if not (is_customer or is_agent):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Bu sohbet odasına erişim yetkiniz bulunmamaktadır.",
+        )
+
+
 @router.get("/api/chat/threads/{thread_id}/messages")
-def list_thread_messages(thread_id: int, db: Session = Depends(get_db)) -> dict:
+def list_thread_messages(
+    thread_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    thread = db.get(ChatThread, thread_id)
+    if thread is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Sohbet odası bulunamadı.",
+        )
+    _assert_thread_participant(thread, current_user)
     msgs = list(
         db.scalars(
             select(ChatMessage)
@@ -308,7 +376,10 @@ def list_thread_messages(thread_id: int, db: Session = Depends(get_db)) -> dict:
 
 @router.post("/api/chat/threads/{thread_id}/messages", status_code=status.HTTP_201_CREATED)
 def send_chat_message(
-    thread_id: int, payload: dict, db: Session = Depends(get_db)
+    thread_id: int,
+    payload: dict,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ) -> dict:
     thread = db.get(ChatThread, thread_id)
     if thread is None:
@@ -316,6 +387,7 @@ def send_chat_message(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Sohbet odası bulunamadı.",
         )
+    _assert_thread_participant(thread, current_user)
 
     content = str(payload.get("content") or "").strip()
     if not content:
@@ -324,9 +396,9 @@ def send_chat_message(
             detail="Mesaj içeriği boş olamaz.",
         )
 
-    sender_role = str(payload.get("sender_role") or "CUSTOMER").strip().upper()
-    sender_name = str(payload.get("sender_name") or "Kullanıcı").strip()
-    sender_avatar = str(payload.get("sender_avatar") or "").strip() or None
+    sender_role = current_user.role
+    sender_name = current_user.full_name
+    sender_avatar = str(payload.get("sender_avatar") or current_user.avatar_url or "").strip() or None
 
     msg = ChatMessage(
         thread_id=thread_id,

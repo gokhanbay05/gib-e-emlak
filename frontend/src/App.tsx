@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { fetchPendingCancellationNotice } from './api/appointments';
+import { clearStoredAuthToken, getStoredAuthToken } from './api/client';
 import { fetchPendingReview } from './api/engagement';
 import { AppNavbar } from './components/layout';
 import AiSearchModal from './components/modals/AiSearchModal';
@@ -45,7 +46,14 @@ export function App() {
   const [session, setSession] = useState<UserSession>(() => {
     try {
       const saved = localStorage.getItem(SESSION_STORAGE_KEY);
-      if (saved) return JSON.parse(saved) as UserSession;
+      if (saved) {
+        const parsed = JSON.parse(saved) as UserSession;
+        if (parsed.role !== 'VISITOR' && !getStoredAuthToken()) {
+          localStorage.removeItem(SESSION_STORAGE_KEY);
+          return VISITOR_SESSION;
+        }
+        return parsed;
+      }
     } catch {
       // ignore
     }
@@ -253,6 +261,7 @@ export function App() {
   };
 
   const handleLogout = () => {
+    clearStoredAuthToken();
     setSession(VISITOR_SESSION);
     localStorage.removeItem(SESSION_STORAGE_KEY);
     showToast('Oturumunuz güvenli şekilde kapatıldı.');
@@ -263,6 +272,21 @@ export function App() {
     });
     setRoute(next);
   };
+
+  useEffect(() => {
+    const onExpired = () => {
+      clearStoredAuthToken();
+      setSession(VISITOR_SESSION);
+      localStorage.removeItem(SESSION_STORAGE_KEY);
+      setAuthPromptMessage(
+        'Oturum süreniz doldu veya güvenlik doğrulaması gerekiyor. Lütfen tekrar giriş yapınız.',
+      );
+      const next = pushRouteToHistory({ page: 'auth', authTab: 'login' }, true);
+      setRoute(next);
+    };
+    window.addEventListener('gib-auth-expired', onExpired);
+    return () => window.removeEventListener('gib-auth-expired', onExpired);
+  }, []);
 
   // Madde 4: Ana Sayfa (Hero açık) vs Satılık/Kiralık/Arama/Konum Filtresi görünümü
   const isHomeHeroMode =

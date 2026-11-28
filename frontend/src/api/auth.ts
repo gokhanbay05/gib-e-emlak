@@ -1,5 +1,5 @@
 import type { TTBSVerifyResult, UserSession } from '../types';
-import { apiRequest } from './client';
+import { apiRequest, setStoredAuthToken } from './client';
 
 export interface RegisterPayload {
   first_name: string;
@@ -8,6 +8,7 @@ export interface RegisterPayload {
   password: string;
   phone: string;
   role: 'AGENT' | 'CUSTOMER';
+  kvkk_accepted: boolean;
   ttbs_document_no?: string | null;
   office_phone?: string | null;
   agency_name?: string | null;
@@ -16,6 +17,20 @@ export interface RegisterPayload {
   district?: string | null;
   neighborhood?: string | null;
   address_detail?: string | null;
+}
+
+export interface RegisterResponse {
+  message: string;
+  verification_required: boolean;
+  email: string;
+  mail_sent: boolean;
+  dev_code?: string | null;
+}
+
+export interface AuthSuccessResponse {
+  message: string;
+  access_token?: string;
+  user: UserSession;
 }
 
 export function verifyTtbsDocument(
@@ -35,22 +50,79 @@ export function verifyTtbsDocument(
 
 export function registerAccount(
   payload: RegisterPayload,
-): Promise<{ message: string; user: UserSession }> {
-  return apiRequest<{ message: string; user: UserSession }>('/api/auth/register', {
+): Promise<RegisterResponse> {
+  return apiRequest<RegisterResponse>('/api/auth/register', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
 }
 
-export function loginAccount(
+export async function verifyEmailCode(
+  email: string,
+  code: string,
+): Promise<AuthSuccessResponse> {
+  const res = await apiRequest<AuthSuccessResponse>('/api/auth/verify-email', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, code }),
+  });
+  if (res.access_token) {
+    setStoredAuthToken(res.access_token);
+  }
+  return res;
+}
+
+export function resendVerificationCode(email: string): Promise<{
+  message: string;
+  mail_sent?: boolean;
+  dev_code?: string | null;
+  already_verified?: boolean;
+}> {
+  return apiRequest('/api/auth/resend-verification', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+}
+
+export async function loginAccount(
   email: string,
   password: string,
-): Promise<{ message: string; user: UserSession }> {
-  return apiRequest<{ message: string; user: UserSession }>('/api/auth/login', {
+): Promise<AuthSuccessResponse> {
+  const res = await apiRequest<AuthSuccessResponse>('/api/auth/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email, password }),
+  });
+  if (res.access_token) {
+    setStoredAuthToken(res.access_token);
+  }
+  return res;
+}
+
+export function forgotPassword(email: string): Promise<{
+  message: string;
+  email: string;
+  mail_sent: boolean;
+  dev_code?: string | null;
+}> {
+  return apiRequest('/api/auth/forgot-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+}
+
+export function resetPassword(
+  email: string,
+  code: string,
+  newPassword: string,
+): Promise<{ message: string }> {
+  return apiRequest('/api/auth/reset-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, code, new_password: newPassword }),
   });
 }
 
@@ -58,7 +130,7 @@ export function fetchRegisteredUsers(): Promise<{ users: UserSession[] }> {
   return apiRequest<{ users: UserSession[] }>('/api/auth/users');
 }
 
-export function updateProfile(
+export async function updateProfile(
   userId: number,
   payload: {
     first_name: string;
@@ -69,8 +141,8 @@ export function updateProfile(
     new_password?: string;
     avatar_url?: string;
   },
-): Promise<{ message: string; user: UserSession }> {
-  return apiRequest<{ message: string; user: UserSession }>(
+): Promise<AuthSuccessResponse> {
+  const res = await apiRequest<AuthSuccessResponse>(
     `/api/auth/profile/${userId}`,
     {
       method: 'PUT',
@@ -78,4 +150,8 @@ export function updateProfile(
       body: JSON.stringify(payload),
     },
   );
+  if (res.access_token) {
+    setStoredAuthToken(res.access_token);
+  }
+  return res;
 }

@@ -3,6 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.security import get_current_user
 from app.models import Favorite, Property, User
 from app.routers.properties import serialize_property
 from app.schemas.favorite import FavoriteToggleRequest
@@ -20,10 +21,14 @@ BR08_FAVORITE_AUTH_MESSAGE = (
 @router.get("")
 def list_favorites(
     user_id: int = Query(..., description="Kayıtlı Kullanıcı ID"),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
-    if user_id <= 0:
-        return {"favorites": [], "favorite_property_ids": []}
+    if int(current_user.id) != int(user_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Yalnızca kendi favori listenizi görüntüleyebilirsiniz.",
+        )
 
     favorites = db.scalars(
         select(Favorite)
@@ -55,12 +60,18 @@ def list_favorites(
 @router.post("", status_code=status.HTTP_201_CREATED)
 def add_favorite(
     payload: FavoriteToggleRequest,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
     if payload.user_id <= 0:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=BR08_FAVORITE_AUTH_MESSAGE,
+        )
+    if int(current_user.id) != int(payload.user_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Başka bir kullanıcının favorilerine işlem yapamazsınız.",
         )
 
     user = db.get(User, payload.user_id)
@@ -100,12 +111,18 @@ def add_favorite(
 def remove_favorite(
     property_id: int,
     user_id: int = Query(..., description="Kayıtlı Kullanıcı ID"),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
     if user_id <= 0:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=BR08_FAVORITE_AUTH_MESSAGE,
+        )
+    if int(current_user.id) != int(user_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Başka bir kullanıcının favorilerine işlem yapamazsınız.",
         )
 
     user = db.get(User, user_id)

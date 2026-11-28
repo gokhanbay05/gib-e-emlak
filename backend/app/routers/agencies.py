@@ -4,6 +4,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.security import assert_agency_access, get_current_user, require_agent
 from app.core.validators import (
     DIGIT_RE,
     EMAIL_RE,
@@ -136,13 +137,18 @@ def get_agency_detail(agency_id: int, db: Session = Depends(get_db)) -> dict:
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Emlak işletmesi kaydı bulunamadı.",
         )
+    assert_agency_access(current_user, agency_id)
     return {"agency": serialize_agency(agency, db)}
 
 
 @router.put("/{agency_id}")
 def update_agency_profile(
-    agency_id: int, payload: AgencyUpdateRequest, db: Session = Depends(get_db)
+    agency_id: int,
+    payload: AgencyUpdateRequest,
+    current_user: User = Depends(require_agent),
+    db: Session = Depends(get_db),
 ) -> dict:
+    assert_agency_access(current_user, agency_id)
     agency = db.get(Agency, agency_id)
     if agency is None:
         raise HTTPException(
@@ -270,9 +276,15 @@ def _serialize_sell_request(customer: Customer, agency: Agency) -> dict:
 def list_agency_sell_requests(
     agency_id: int,
     customer_id: int | None = Query(default=None),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict:
     if agency_id == 0 and customer_id is not None:
+        if current_user.role != "CUSTOMER" or int(current_user.customer_id or 0) != int(customer_id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Yalnızca kendi satış başvurularınızı görüntüleyebilirsiniz.",
+            )
         base_cust = db.get(Customer, customer_id)
         if base_cust is None:
             return {"sell_requests": []}
@@ -305,6 +317,7 @@ def list_agency_sell_requests(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Emlak işletmesi kaydı bulunamadı.",
         )
+    assert_agency_access(current_user, agency_id)
 
     customers = db.scalars(
         select(Customer)
@@ -498,8 +511,10 @@ def create_agency_sell_request(
 def create_agency_advisor_account(
     agency_id: int,
     payload: dict,
+    current_user: User = Depends(require_agent),
     db: Session = Depends(get_db),
 ) -> dict:
+    assert_agency_access(current_user, agency_id)
     agency = db.get(Agency, agency_id)
     if agency is None:
         raise HTTPException(
@@ -552,9 +567,11 @@ def create_agency_advisor_account(
 def update_agency_working_hours(
     agency_id: int,
     payload: dict,
+    current_user: User = Depends(require_agent),
     db: Session = Depends(get_db),
 ) -> dict:
     """Emlak ofisinin mesai saatlerini ve çalışma günlerini günceller."""
+    assert_agency_access(current_user, agency_id)
     agency = db.get(Agency, agency_id)
     if agency is None:
         raise HTTPException(

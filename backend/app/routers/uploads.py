@@ -1,6 +1,9 @@
 import uuid
 from pathlib import Path
-from fastapi import APIRouter, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+
+from app.core.security import get_current_user, require_agent
+from app.models import User
 
 router = APIRouter(prefix="/api/uploads", tags=["Dosya Yükleme Servisi"])
 
@@ -28,7 +31,10 @@ ALLOWED_MIME_TYPES = {
 
 
 @router.post("/logo")
-async def upload_agency_logo(file: UploadFile = File(...)) -> dict:
+async def upload_agency_logo(
+    file: UploadFile = File(...),
+    _current_user: User = Depends(require_agent),
+) -> dict:
     """
     Emlak Ofisi logosunu dosya olarak yükler.
     Kurallar:
@@ -76,7 +82,10 @@ async def upload_agency_logo(file: UploadFile = File(...)) -> dict:
 
 
 @router.post("/property-image")
-async def upload_property_image(file: UploadFile = File(...)) -> dict:
+async def upload_property_image(
+    file: UploadFile = File(...),
+    _current_user: User = Depends(require_agent),
+) -> dict:
     """
     Gayrimenkul ilan görselini dosya olarak yükler.
     Kurallar:
@@ -124,7 +133,10 @@ async def upload_property_image(file: UploadFile = File(...)) -> dict:
 
 
 @router.post("/avatar")
-async def upload_user_avatar(file: UploadFile = File(...)) -> dict:
+async def upload_user_avatar(
+    file: UploadFile = File(...),
+    _current_user: User = Depends(get_current_user),
+) -> dict:
     """Kullanıcı profil fotoğrafını yükler."""
     if file.content_type not in ALLOWED_MIME_TYPES:
         raise HTTPException(

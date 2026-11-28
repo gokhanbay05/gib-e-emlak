@@ -1,24 +1,37 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Building2,
+  ArrowLeft,
   CheckCircle2,
+  KeyRound,
   Lock,
   Mail,
   Phone,
   ShieldCheck,
-  User,
 } from 'lucide-react';
 import {
+  forgotPassword,
   loginAccount,
   registerAccount,
+  resendVerificationCode,
+  resetPassword,
+  verifyEmailCode,
   verifyTtbsDocument,
 } from '../api/auth';
+import { ApiError } from '../api/client';
 import {
   fetchDistricts,
   fetchNeighborhoods,
   fetchProvinces,
 } from '../api/locations';
-import { Badge, Button, Card, Input, Select, Tabs } from '../components/core';
+import {
+  Badge,
+  Button,
+  Card,
+  Input,
+  Modal,
+  Select,
+  Tabs,
+} from '../components/core';
 import { PageContainer } from '../components/layout';
 import type { AuthTabKey } from '../lib/router';
 import type { LocationOption, TTBSVerifyResult, UserSession } from '../types';
@@ -28,9 +41,11 @@ import {
   sanitizeNameInput,
 } from '../utils/formatters';
 import {
+  forgotPasswordSchema,
   loginSchema,
   registerAgentSchema,
   registerCustomerSchema,
+  resetPasswordSchema,
   zodErrorsToMap,
 } from '../utils/validation';
 
@@ -40,9 +55,10 @@ export interface AuthPageProps {
   onLoginSuccess: (user: UserSession) => void;
 }
 
+type AuthSubFlow = 'main' | 'verify-email' | 'forgot-password';
+
 /**
- * Hepsiemlak Screenshot #11 (giris.hepsiemlak.com) birebir ortalanmış,
- * sade ve kompakt Üye Girişi / Kayıt Ekranı.
+ * Üye Girişi / Kayıt / E-Posta Doğrulama / Şifremi Unuttum / KVKK Onay Ekranı.
  */
 export function AuthPage({
   initialTab = 'login',
@@ -50,8 +66,10 @@ export function AuthPage({
   onLoginSuccess,
 }: AuthPageProps) {
   const [activeTab, setActiveTab] = useState<AuthTabKey>(initialTab);
+  const [subFlow, setSubFlow] = useState<AuthSubFlow>('main');
   const [submitting, setSubmitting] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   // Giriş
@@ -64,6 +82,8 @@ export function AuthPage({
   const [regEmail, setRegEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [regPhone, setRegPhone] = useState('');
+  const [kvkkAccepted, setKvkkAccepted] = useState(false);
+  const [kvkkModalOpen, setKvkkModalOpen] = useState(false);
 
   // Kurumsal Emlak Ofisi Kaydı
   const [ttbsNo, setTtbsNo] = useState('0609412');
@@ -76,13 +96,32 @@ export function AuthPage({
   const [ttbsVerification, setTtbsVerification] =
     useState<TTBSVerifyResult | null>(null);
 
+  // E-posta doğrulama
+  const [pendingVerifyEmail, setPendingVerifyEmail] = useState('');
+  const [verifyCode, setVerifyCode] = useState('');
+  const [devCodeHint, setDevCodeHint] = useState<string | null>(null);
+  const [resendCooldown, setResendCooldown] = useState(0);
+
+  // Şifremi Unuttum
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotStep, setForgotStep] = useState<'request' | 'reset'>('request');
+  const [resetCode, setResetCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+
   const [provinces, setProvinces] = useState<LocationOption[]>([]);
   const [districts, setDistricts] = useState<LocationOption[]>([]);
   const [neighborhoods, setNeighborhoods] = useState<LocationOption[]>([]);
 
   useEffect(() => {
     setActiveTab(initialTab);
+    setSubFlow('main');
   }, [initialTab]);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const t = window.setTimeout(() => setResendCooldown((c) => c - 1), 1000);
+    return () => window.clearTimeout(t);
+  }, [resendCooldown]);
 
   useEffect(() => {
     void fetchProvinces()
@@ -106,11 +145,12 @@ export function AuthPage({
       .catch(() => {});
   }, [district, districts]);
 
-  const handleLogin = async (emailOverride?: string, passOverride?: string) => {
-    const email = (emailOverride ?? loginEmail).trim();
-    const password = passOverride ?? loginPassword;
+  const handleLogin = async () => {
+    const email = loginEmail.trim();
+    const password = loginPassword;
     setFieldErrors({});
     setStatusMessage(null);
+    setInfoMessage(null);
 
     const parsed = loginSchema.safeParse({
       login_email: email,
@@ -126,9 +166,25 @@ export function AuthPage({
       const res = await loginAccount(email, password);
       onLoginSuccess(res.user);
     } catch (err) {
-      setStatusMessage(
-        err instanceof Error ? err.message : 'Giriş yapılamadı.',
-      );
+      if (err instanceof ApiError) {
+        if (err.fieldErrors && Object.keys(err.fieldErrors).length > 0) {
+          setFieldErrors(err.fieldErrors);
+        }
+        const raw = err.rawDetail;
+        if (raw?.verification_required) {
+          setPendingVerifyEmail(String(raw.email || email));
+          setVerifyCode('');
+          setDevCodeHint(raw.dev_code ? String(raw.dev_code) : null);
+          setInfoMessage(err.message);
+          setStatusMessage(null);
+          setResendCooldown(60);
+          setSubFlow('verify-email');
+          return;
+        }
+        setStatusMessage(err.message);
+      } else {
+        setStatusMessage('Giriş yapılamadı.');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -149,6 +205,7 @@ export function AuthPage({
   const handleRegister = async (role: 'CUSTOMER' | 'AGENT') => {
     setFieldErrors({});
     setStatusMessage(null);
+    setInfoMessage(null);
 
     if (role === 'CUSTOMER') {
       const parsed = registerCustomerSchema.safeParse({
@@ -157,6 +214,7 @@ export function AuthPage({
         email: regEmail,
         password: regPassword,
         phone: regPhone,
+        kvkk_accepted: kvkkAccepted,
       });
       if (!parsed.success) {
         setFieldErrors(zodErrorsToMap(parsed.error));
@@ -169,6 +227,7 @@ export function AuthPage({
         email: regEmail,
         password: regPassword,
         phone: regPhone,
+        kvkk_accepted: kvkkAccepted,
         ttbs_document_no: ttbsNo,
         agency_name: agencyName,
         office_phone: officePhone,
@@ -192,6 +251,7 @@ export function AuthPage({
         password: regPassword,
         phone: regPhone.trim(),
         role,
+        kvkk_accepted: kvkkAccepted,
         ...(role === 'AGENT'
           ? {
               ttbs_document_no: ttbsNo.trim(),
@@ -204,17 +264,215 @@ export function AuthPage({
             }
           : {}),
       });
+      setPendingVerifyEmail(res.email);
+      setVerifyCode('');
+      setDevCodeHint(res.dev_code ?? null);
+      setInfoMessage(res.message);
+      setResendCooldown(60);
+      setSubFlow('verify-email');
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.fieldErrors && Object.keys(err.fieldErrors).length > 0) {
+          setFieldErrors(err.fieldErrors);
+        }
+        setStatusMessage(err.message);
+      } else {
+        setStatusMessage('Kayıt işlemi başarısız.');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleConfirmEmailCode = async () => {
+    setFieldErrors({});
+    setStatusMessage(null);
+    const cleaned = verifyCode.trim();
+    if (!/^\d{6}$/.test(cleaned)) {
+      setFieldErrors({ code: '6 haneli sayısal doğrulama kodunu giriniz.' });
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await verifyEmailCode(pendingVerifyEmail, cleaned);
       onLoginSuccess(res.user);
     } catch (err) {
+      if (err instanceof ApiError) {
+        setFieldErrors(err.fieldErrors);
+        setStatusMessage(err.message);
+      } else {
+        setStatusMessage('Kod doğrulanamadı.');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleResendVerification = async () => {
+    if (resendCooldown > 0 || !pendingVerifyEmail) return;
+    setStatusMessage(null);
+    setSubmitting(true);
+    try {
+      const res = await resendVerificationCode(pendingVerifyEmail);
+      setInfoMessage(res.message);
+      setDevCodeHint(res.dev_code ?? null);
+      setResendCooldown(60);
+    } catch (err) {
       setStatusMessage(
-        err instanceof Error ? err.message : 'Kayıt işlemi başarısız.',
+        err instanceof Error ? err.message : 'Yeni kod gönderilemedi.',
       );
     } finally {
       setSubmitting(false);
     }
   };
 
-  const isWideCorporate = activeTab === 'register-agent';
+  const handleRequestForgotCode = async () => {
+    setFieldErrors({});
+    setStatusMessage(null);
+    setInfoMessage(null);
+    const parsed = forgotPasswordSchema.safeParse({ forgot_email: forgotEmail });
+    if (!parsed.success) {
+      setFieldErrors(zodErrorsToMap(parsed.error));
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await forgotPassword(forgotEmail.trim());
+      setInfoMessage(res.message);
+      setDevCodeHint(res.dev_code ?? null);
+      setResetCode('');
+      setNewPassword('');
+      setForgotStep('reset');
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setFieldErrors(err.fieldErrors);
+        setStatusMessage(err.message);
+      } else {
+        setStatusMessage('Şifre sıfırlama kodu gönderilemedi.');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleConfirmResetPassword = async () => {
+    setFieldErrors({});
+    setStatusMessage(null);
+    const parsed = resetPasswordSchema.safeParse({
+      code: resetCode,
+      new_password: newPassword,
+    });
+    if (!parsed.success) {
+      setFieldErrors(zodErrorsToMap(parsed.error));
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await resetPassword(
+        forgotEmail.trim(),
+        resetCode.trim(),
+        newPassword,
+      );
+      setSubFlow('main');
+      setActiveTab('login');
+      setLoginEmail(forgotEmail.trim());
+      setLoginPassword('');
+      setDevCodeHint(null);
+      setStatusMessage(null);
+      setInfoMessage(res.message);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setFieldErrors(err.fieldErrors);
+        setStatusMessage(err.message);
+      } else {
+        setStatusMessage('Şifre sıfırlama tamamlanamadı.');
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const isWideCorporate = subFlow === 'main' && activeTab === 'register-agent';
+
+  const renderKvkkConsent = () => (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+      <label
+        style={{
+          display: 'flex',
+          alignItems: 'flex-start',
+          gap: '10px',
+          padding: '10px 12px',
+          borderRadius: '10px',
+          backgroundColor: 'var(--color-bg-surface-alt)',
+          border: fieldErrors.kvkk_accepted
+            ? '1px solid var(--color-danger-text)'
+            : '1px solid var(--color-border-subtle)',
+          cursor: 'pointer',
+          fontSize: '12.5px',
+          lineHeight: 1.45,
+          color: 'var(--color-text-body)',
+        }}
+      >
+        <input
+          type="checkbox"
+          checked={kvkkAccepted}
+          onChange={(e) => {
+            setKvkkAccepted(e.target.checked);
+            if (e.target.checked && fieldErrors.kvkk_accepted) {
+              setFieldErrors((prev) => {
+                const next = { ...prev };
+                delete next.kvkk_accepted;
+                return next;
+              });
+            }
+          }}
+          style={{
+            marginTop: '2px',
+            width: '17px',
+            height: '17px',
+            accentColor: 'var(--color-primary)',
+            flexShrink: 0,
+            cursor: 'pointer',
+          }}
+        />
+        <span>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.preventDefault();
+              setKvkkModalOpen(true);
+            }}
+            style={{
+              background: 'none',
+              border: 'none',
+              padding: 0,
+              color: 'var(--color-primary)',
+              fontWeight: 700,
+              textDecoration: 'underline',
+              cursor: 'pointer',
+              fontSize: 'inherit',
+            }}
+          >
+            6698 sayılı KVKK Aydınlatma Metni
+          </button>
+          &apos;ni okudum, kişisel verilerimin güvenli şekilde işlenmesine açık rıza
+          veriyorum.
+        </span>
+      </label>
+      {fieldErrors.kvkk_accepted && (
+        <span
+          style={{
+            fontSize: '12px',
+            color: 'var(--color-danger-text)',
+            fontWeight: 600,
+          }}
+        >
+          {fieldErrors.kvkk_accepted}
+        </span>
+      )}
+    </div>
+  );
 
   return (
     <PageContainer size={isWideCorporate ? 'medium' : 'narrow'}>
@@ -226,44 +484,146 @@ export function AuthPage({
             gap: '18px',
           }}
         >
-          <div style={{ textAlign: 'center' }}>
-            <h1 style={{ margin: '0 0 6px', fontSize: '23px', fontWeight: 800 }}>
-              {activeTab === 'login'
-                ? 'Üye Girişi'
-                : activeTab === 'register-customer'
-                  ? 'Bireysel Üyelik Oluştur'
-                  : 'Kurumsal Emlak Ofisi Üyeliği'}
-            </h1>
-            {authPromptMessage && (
+          {subFlow === 'main' && (
+            <>
+              <div style={{ textAlign: 'center' }}>
+                <h1 style={{ margin: '0 0 6px', fontSize: '23px', fontWeight: 800 }}>
+                  {activeTab === 'login'
+                    ? 'Üye Girişi'
+                    : activeTab === 'register-customer'
+                      ? 'Bireysel Üyelik Oluştur'
+                      : 'Kurumsal Emlak Ofisi Üyeliği'}
+                </h1>
+                {authPromptMessage && (
+                  <div
+                    style={{
+                      fontSize: '12.5px',
+                      fontWeight: 600,
+                      color: 'var(--color-primary)',
+                      marginTop: '4px',
+                    }}
+                  >
+                    {authPromptMessage}
+                  </div>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'center' }}>
+                <Tabs
+                  variant="segmented"
+                  value={activeTab}
+                  onChange={(v) => {
+                    setActiveTab(v as AuthTabKey);
+                    setFieldErrors({});
+                    setStatusMessage(null);
+                    setInfoMessage(null);
+                  }}
+                  items={[
+                    { value: 'login', label: 'Üye Girişi' },
+                    { value: 'register-customer', label: 'Bireysel Üye Ol' },
+                    { value: 'register-agent', label: 'Kurumsal Ofis' },
+                  ]}
+                />
+              </div>
+            </>
+          )}
+
+          {subFlow === 'verify-email' && (
+            <div style={{ textAlign: 'center' }}>
               <div
                 style={{
-                  fontSize: '12.5px',
-                  fontWeight: 600,
+                  display: 'inline-flex',
+                  padding: '10px',
+                  borderRadius: '14px',
+                  backgroundColor: 'var(--color-primary-soft)',
                   color: 'var(--color-primary)',
-                  marginTop: '4px',
+                  marginBottom: '10px',
                 }}
               >
-                {authPromptMessage}
+                <Mail size={24} />
               </div>
-            )}
-          </div>
+              <h1 style={{ margin: '0 0 6px', fontSize: '21px', fontWeight: 800 }}>
+                E-Posta Doğrulaması
+              </h1>
+              <p
+                style={{
+                  margin: 0,
+                  fontSize: '13px',
+                  color: 'var(--color-text-muted)',
+                  wordBreak: 'break-word',
+                }}
+              >
+                <strong>{pendingVerifyEmail}</strong> adresine gönderilen 6
+                haneli doğrulama kodunu giriniz.
+              </p>
+            </div>
+          )}
 
-          <div style={{ display: 'flex', justifyContent: 'center' }}>
-            <Tabs
-              variant="segmented"
-              value={activeTab}
-              onChange={(v) => {
-                setActiveTab(v as AuthTabKey);
-                setFieldErrors({});
-                setStatusMessage(null);
+          {subFlow === 'forgot-password' && (
+            <div style={{ textAlign: 'center' }}>
+              <div
+                style={{
+                  display: 'inline-flex',
+                  padding: '10px',
+                  borderRadius: '14px',
+                  backgroundColor: 'var(--color-primary-soft)',
+                  color: 'var(--color-primary)',
+                  marginBottom: '10px',
+                }}
+              >
+                <KeyRound size={24} />
+              </div>
+              <h1 style={{ margin: '0 0 6px', fontSize: '21px', fontWeight: 800 }}>
+                Şifre Sıfırlama
+              </h1>
+              <p
+                style={{
+                  margin: 0,
+                  fontSize: '13px',
+                  color: 'var(--color-text-muted)',
+                }}
+              >
+                {forgotStep === 'request'
+                  ? 'Kayıtlı e-posta adresinizi girin, tek kullanımlık sıfırlama kodu gönderelim.'
+                  : `${forgotEmail} adresinize gönderilen 6 haneli kodu ve yeni şifrenizi giriniz.`}
+              </p>
+            </div>
+          )}
+
+          {infoMessage && (
+            <div
+              style={{
+                padding: '10px 14px',
+                borderRadius: '10px',
+                backgroundColor: 'rgba(16, 185, 129, 0.12)',
+                color: '#047857',
+                fontSize: '12.5px',
+                fontWeight: 600,
+                textAlign: 'center',
               }}
-              items={[
-                { value: 'login', label: 'Üye Girişi' },
-                { value: 'register-customer', label: 'Bireysel Üye Ol' },
-                { value: 'register-agent', label: 'Kurumsal Ofis' },
-              ]}
-            />
-          </div>
+            >
+              {infoMessage}
+            </div>
+          )}
+
+          {devCodeHint && (
+            <div
+              style={{
+                padding: '10px 14px',
+                borderRadius: '10px',
+                backgroundColor: 'var(--color-bg-surface-alt)',
+                border: '1px dashed var(--color-primary)',
+                color: 'var(--color-text-heading)',
+                fontSize: '12.5px',
+                textAlign: 'center',
+              }}
+            >
+              SMTP yapılandırılmadığı için test doğrulama kodunuz:{' '}
+              <strong style={{ fontSize: '15px', letterSpacing: '2px', color: 'var(--color-primary)' }}>
+                {devCodeHint}
+              </strong>
+            </div>
+          )}
 
           {statusMessage && (
             <div
@@ -281,7 +641,177 @@ export function AuthPage({
             </div>
           )}
 
-          {activeTab === 'login' && (
+          {subFlow === 'verify-email' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <Input
+                label="6 Haneli Doğrulama Kodu"
+                inputSize="lg"
+                inputMode="numeric"
+                value={verifyCode}
+                onChange={(e) => setVerifyCode(formatDigitsOnly(e.target.value, 6))}
+                placeholder="Örn: 482913"
+                error={fieldErrors.code}
+              />
+
+              <Button
+                variant="primary"
+                size="lg"
+                pill
+                fullWidth
+                disabled={submitting}
+                onClick={() => void handleConfirmEmailCode()}
+              >
+                {submitting ? 'Doğrulanıyor...' : 'Kodu Doğrula ve Giriş Yap'}
+              </Button>
+
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '8px',
+                  flexWrap: 'wrap',
+                  fontSize: '12.5px',
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSubFlow('main');
+                    setActiveTab('login');
+                    setDevCodeHint(null);
+                    setStatusMessage(null);
+                    setInfoMessage(null);
+                  }}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    background: 'none',
+                    border: 'none',
+                    padding: 0,
+                    color: 'var(--color-text-muted)',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <ArrowLeft size={14} />
+                  Giriş Ekranına Dön
+                </button>
+
+                <button
+                  type="button"
+                  disabled={resendCooldown > 0 || submitting}
+                  onClick={() => void handleResendVerification()}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    padding: 0,
+                    color:
+                      resendCooldown > 0
+                        ? 'var(--color-text-muted)'
+                        : 'var(--color-primary)',
+                    fontWeight: 700,
+                    cursor: resendCooldown > 0 ? 'default' : 'pointer',
+                  }}
+                >
+                  {resendCooldown > 0
+                    ? `Tekrar Gönder (${resendCooldown}s)`
+                    : 'Tekrar Kod Gönder'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {subFlow === 'forgot-password' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              {forgotStep === 'request' ? (
+                <>
+                  <Input
+                    label="Kayıtlı E-Posta Adresi"
+                    type="email"
+                    inputSize="lg"
+                    icon={<Mail size={16} />}
+                    value={forgotEmail}
+                    onChange={(e) => setForgotEmail(e.target.value)}
+                    placeholder="ornek@eposta.com"
+                    error={fieldErrors.forgot_email}
+                  />
+                  <Button
+                    variant="primary"
+                    size="lg"
+                    pill
+                    fullWidth
+                    disabled={submitting}
+                    onClick={() => void handleRequestForgotCode()}
+                  >
+                    {submitting ? 'Gönderiliyor...' : 'Sıfırlama Kodu Gönder'}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Input
+                    label="6 Haneli Sıfırlama Kodu"
+                    inputSize="lg"
+                    inputMode="numeric"
+                    value={resetCode}
+                    onChange={(e) => setResetCode(formatDigitsOnly(e.target.value, 6))}
+                    placeholder="Örn: 482913"
+                    error={fieldErrors.code}
+                  />
+                  <Input
+                    label="Yeni Şifre (En az 8 karakter, harf, rakam ve sembol)"
+                    type="password"
+                    inputSize="lg"
+                    icon={<Lock size={16} />}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="Yeni güçlü şifreniz"
+                    error={fieldErrors.new_password}
+                  />
+                  <Button
+                    variant="primary"
+                    size="lg"
+                    pill
+                    fullWidth
+                    disabled={submitting}
+                    onClick={() => void handleConfirmResetPassword()}
+                  >
+                    {submitting ? 'Güncelleniyor...' : 'Şifremi Güncelle'}
+                  </Button>
+                </>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSubFlow('main');
+                  setForgotStep('request');
+                  setDevCodeHint(null);
+                  setStatusMessage(null);
+                  setInfoMessage(null);
+                }}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '5px',
+                  background: 'none',
+                  border: 'none',
+                  padding: '4px 0',
+                  color: 'var(--color-text-muted)',
+                  fontSize: '12.5px',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                <ArrowLeft size={14} />
+                Üye Girişine Dön
+              </button>
+            </div>
+          )}
+
+          {subFlow === 'main' && activeTab === 'login' && (
             <>
               <div
                 style={{
@@ -311,6 +841,32 @@ export function AuthPage({
                   placeholder="••••••••"
                   error={fieldErrors.login_password}
                 />
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '-6px' }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setForgotEmail(loginEmail);
+                      setForgotStep('request');
+                      setDevCodeHint(null);
+                      setFieldErrors({});
+                      setStatusMessage(null);
+                      setInfoMessage(null);
+                      setSubFlow('forgot-password');
+                    }}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      padding: 0,
+                      fontSize: '12.5px',
+                      fontWeight: 600,
+                      color: 'var(--color-primary)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Şifremi Unuttum
+                  </button>
+                </div>
 
                 <Button
                   variant="primary"
@@ -351,7 +907,7 @@ export function AuthPage({
             </>
           )}
 
-          {activeTab === 'register-customer' && (
+          {subFlow === 'main' && activeTab === 'register-customer' && (
             <div
               style={{
                 display: 'flex',
@@ -417,6 +973,8 @@ export function AuthPage({
                 placeholder="Güçlü şifre belirleyin"
               />
 
+              {renderKvkkConsent()}
+
               <Button
                 variant="primary"
                 size="lg"
@@ -430,7 +988,7 @@ export function AuthPage({
             </div>
           )}
 
-          {activeTab === 'register-agent' && (
+          {subFlow === 'main' && activeTab === 'register-agent' && (
             <div
               style={{
                 display: 'flex',
@@ -589,7 +1147,7 @@ export function AuthPage({
                   placeholder="Cadde, Sokak, Plaza No"
                 />
                 <Input
-                  label="Şifre"
+                  label="Şifre (En az 8 karakter, harf, rakam ve sembol)"
                   type="password"
                   value={regPassword}
                   onChange={(e) => setRegPassword(e.target.value)}
@@ -597,6 +1155,8 @@ export function AuthPage({
                   placeholder="En az 8 karakter"
                 />
               </div>
+
+              {renderKvkkConsent()}
 
               <Button
                 variant="primary"
@@ -614,6 +1174,60 @@ export function AuthPage({
           )}
         </div>
       </Card>
+
+      <Modal
+        isOpen={kvkkModalOpen}
+        onClose={() => setKvkkModalOpen(false)}
+        title="KVKK Aydınlatma Metni ve Açık Rıza"
+        size="md"
+        footer={
+          <>
+            <Button variant="outline" pill onClick={() => setKvkkModalOpen(false)}>
+              Kapat
+            </Button>
+            <Button
+              variant="primary"
+              pill
+              onClick={() => {
+                setKvkkAccepted(true);
+                setKvkkModalOpen(false);
+              }}
+            >
+              Okudum ve Onaylıyorum
+            </Button>
+          </>
+        }
+      >
+        <div
+          style={{
+            fontSize: '13px',
+            lineHeight: 1.65,
+            color: 'var(--color-text-body)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '10px',
+          }}
+        >
+          <p style={{ margin: 0 }}>
+            <strong>1. Veri Sorumlusu:</strong> GİB e-Emlak Kurumsal Taşınmaz
+            Platformu kapsamında kişisel verileriniz 6698 sayılı Kişisel
+            Verilerin Korunması Kanunu (&quot;KVKK&quot;) uyarınca işlenmektedir.
+          </p>
+          <p style={{ margin: 0 }}>
+            <strong>2. İşlenen Veriler ve Amaç:</strong> Ad-soyad, e-posta,
+            telefon numarası, kurumsal üyeliklerde TTBS yetki belgesi bilgisi ve
+            randevu/portföy işlemlerinde T.C. kimlik doğrulama kayıtları;
+            kimlik doğrulama, randevu güvenliği ve mevzuat yükümlülüklerinin
+            yerine getirilmesi amacıyla işlenir.
+          </p>
+          <p style={{ margin: 0 }}>
+            <strong>3. Veri Güvenliği ve Gizlilik:</strong> Şifreleriniz tek
+            yönlü tuzlu bcrypt algoritmasıyla saklanır; T.C. kimlik numaraları
+            kamuya açık ilanlarda ve A4 bilgi fişlerinde paylaşılmaz, yetkili
+            ekranlarda maskeli görüntülenir.
+          </p>
+        </div>
+      </Modal>
     </PageContainer>
   );
 }

@@ -4,15 +4,17 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.security import assert_agency_access, require_agent
 from app.core.validators import (
     DIGIT_RE,
     EMAIL_RE,
+    mask_tc_identity,
     normalize_and_validate_phone,
     normalize_turkish_search,
     turkish_sort_key,
     validate_tc_identity_no,
 )
-from app.models import Agency, Appointment, Customer, Property
+from app.models import Agency, Appointment, Customer, Property, User
 from app.schemas.customer import CustomerCreateRequest, CustomerUpdateRequest
 
 router = APIRouter(prefix="/api/customers", tags=["Müşteri Tanımı (GİB Madde 2)"])
@@ -48,6 +50,7 @@ def serialize_customer(customer: Customer, db: Session) -> dict:
         "home_phone": customer.home_phone or "",
         "email": customer.email or "",
         "tc_identity_no": customer.tc_identity_no or "",
+        "tc_identity_masked": mask_tc_identity(customer.tc_identity_no),
         "is_tc_verified": bool(customer.is_tc_verified),
         "customer_type": customer.customer_type,
         "source": customer.source,
@@ -193,19 +196,24 @@ def list_customers(
     search: str | None = None,
     sort_by: str = "created_at",
     sort_dir: str = "desc",
+    current_user: User = Depends(require_agent),
     db: Session = Depends(get_db),
 ) -> dict:
     from sqlalchemy import or_
 
-    base_stmt = select(Customer)
     if agency_id is not None:
+        assert_agency_access(current_user, agency_id)
+    effective_agency_id = current_user.agency_id
+
+    base_stmt = select(Customer)
+    if effective_agency_id is not None:
         appt_cust_ids = select(Appointment.customer_id).where(
-            Appointment.agency_id == agency_id
+            Appointment.agency_id == effective_agency_id
         )
-        if agency_id == 1:
+        if effective_agency_id == 1:
             base_stmt = base_stmt.where(
                 or_(
-                    Customer.agency_id == agency_id,
+                    Customer.agency_id == effective_agency_id,
                     Customer.agency_id.is_(None),
                     Customer.id.in_(appt_cust_ids),
                     Customer.source.in_(["SELF_KAYIT", "ONLINE_RANDEVU"]),
@@ -214,7 +222,7 @@ def list_customers(
         else:
             base_stmt = base_stmt.where(
                 or_(
-                    Customer.agency_id == agency_id,
+                    Customer.agency_id == effective_agency_id,
                     Customer.id.in_(appt_cust_ids),
                 )
             )
@@ -276,13 +284,19 @@ def list_customers(
 
 
 @router.get("/{customer_id}")
-def get_customer_detail(customer_id: int, db: Session = Depends(get_db)) -> dict:
+def get_customer_detail(
+    customer_id: int,
+    current_user: User = Depends(require_agent),
+    db: Session = Depends(get_db),
+) -> dict:
     customer = db.get(Customer, customer_id)
     if customer is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Müşteri kaydı bulunamadı.",
         )
+    if customer.agency_id is not None:
+        assert_agency_access(current_user, customer.agency_id)
 
     properties = db.scalars(
         select(Property)
@@ -346,8 +360,11 @@ def get_customer_detail(customer_id: int, db: Session = Depends(get_db)) -> dict
 
 @router.post("", status_code=status.HTTP_201_CREATED)
 def create_customer(
-    payload: CustomerCreateRequest, db: Session = Depends(get_db)
+    payload: CustomerCreateRequest,
+    current_user: User = Depends(require_agent),
+    db: Session = Depends(get_db),
 ) -> dict:
+    assert_agency_access(current_user, payload.agency_id)
     cleaned = _validate_customer_fields(
         first_name=payload.first_name,
         last_name=payload.last_name,
@@ -387,7 +404,10 @@ def create_customer(
 
 @router.put("/{customer_id}")
 def update_customer(
-    customer_id: int, payload: CustomerUpdateRequest, db: Session = Depends(get_db)
+    customer_id: int,
+    payload: CustomerUpdateRequest,
+    current_user: User = Depends(require_agent),
+    db: Session = Depends(get_db),
 ) -> dict:
     customer = db.get(Customer, customer_id)
     if customer is None:
@@ -395,6 +415,8 @@ def update_customer(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Güncellenecek müşteri kaydı bulunamadı.",
         )
+    if customer.agency_id is not None:
+        assert_agency_access(current_user, customer.agency_id)
 
     cleaned = _validate_customer_fields(
         first_name=payload.first_name,

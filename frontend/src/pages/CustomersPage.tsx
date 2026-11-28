@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Edit3,
+  Eye,
+  EyeOff,
   Mail,
   Phone,
   Plus,
@@ -78,6 +80,9 @@ export function CustomersPage({
   const [notes, setNotes] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+  const [revealedTcIds, setRevealedTcIds] = useState<Record<number, boolean>>(
+    {},
+  );
 
   const loadCustomers = async () => {
     try {
@@ -322,10 +327,63 @@ export function CustomersPage({
               )}
               {c.tc_identity_no && (
                 <div
-                  style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '8px',
+                  }}
                 >
-                  <ShieldCheck size={13} color="var(--color-whatsapp)" />
-                  <span>T.C. Kimlik: {c.tc_identity_no}</span>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                    }}
+                  >
+                    <ShieldCheck size={13} color="var(--color-whatsapp)" />
+                    <span>
+                      T.C. Kimlik:{' '}
+                      {revealedTcIds[c.id]
+                        ? c.tc_identity_no
+                        : c.tc_identity_masked ||
+                          (c.tc_identity_no.length === 11
+                            ? `${c.tc_identity_no.slice(0, 3)}******${c.tc_identity_no.slice(-2)}`
+                            : c.tc_identity_no)}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setRevealedTcIds((prev) => ({
+                        ...prev,
+                        [c.id]: !prev[c.id],
+                      }))
+                    }
+                    aria-label={
+                      revealedTcIds[c.id]
+                        ? 'T.C. Kimlik numarasını gizle'
+                        : 'T.C. Kimlik numarasını göster'
+                    }
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                      border: 'none',
+                      background: 'transparent',
+                      padding: '2px 4px',
+                      cursor: 'pointer',
+                      color: 'var(--color-text-muted)',
+                      fontSize: '11.5px',
+                      fontWeight: 600,
+                    }}
+                  >
+                    {revealedTcIds[c.id] ? (
+                      <EyeOff size={13} />
+                    ) : (
+                      <Eye size={13} />
+                    )}
+                  </button>
                 </div>
               )}
               {c.notes && (

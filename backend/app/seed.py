@@ -2,7 +2,8 @@ import sys
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app.core.database import Base, SessionLocal, engine
+from app.core.database import Base, SessionLocal, engine, utc_now
+from app.core.validators import hash_password
 from app.models import (
     Agency,
     Customer,
@@ -22,6 +23,15 @@ def _apply_schema_migrations() -> None:
         conn.execute(text("ALTER TABLE agencies ADD COLUMN IF NOT EXISTS work_end_hour INTEGER DEFAULT 18"))
         conn.execute(text("ALTER TABLE agencies ADD COLUMN IF NOT EXISTS working_days VARCHAR(80) DEFAULT 'Pzt,Sal,Çar,Per,Cum,Cmt'"))
         conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url VARCHAR(500)"))
+        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_login_attempts INTEGER DEFAULT 0"))
+        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until TIMESTAMPTZ"))
+        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS is_email_verified BOOLEAN DEFAULT TRUE"))
+        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verification_code VARCHAR(12)"))
+        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verification_expires_at TIMESTAMPTZ"))
+        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS password_reset_code VARCHAR(12)"))
+        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS password_reset_expires_at TIMESTAMPTZ"))
+        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS kvkk_accepted BOOLEAN DEFAULT TRUE"))
+        conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS kvkk_accepted_at TIMESTAMPTZ"))
         conn.execute(text("ALTER TABLE properties ADD COLUMN IF NOT EXISTS building_age INTEGER DEFAULT 3"))
         conn.execute(text("ALTER TABLE properties ADD COLUMN IF NOT EXISTS bathroom_count INTEGER DEFAULT 1"))
         conn.execute(text("ALTER TABLE properties ADD COLUMN IF NOT EXISTS is_credit_eligible BOOLEAN DEFAULT TRUE"))
@@ -121,79 +131,108 @@ def _populate_seed_data(db: Session) -> dict:
     db.flush()
 
     # 2. Yalnızca Kurumsal Ofis Yöneticilerinin Sistem Kayıtları (Demo müşteri kullanıcıları yok)
+    default_pw_hash = hash_password("123456")
+    now_ts = utc_now()
     u_ag1 = User(
         full_name="Selim Karahan",
         email="selim@baskentvizyon.com.tr",
-        password_hash="demo_hash_emlakci_1",
+        password_hash=default_pw_hash,
         phone="0532 411 22 33",
         role="AGENT",
         agency_id=ag_ank.id,
+        is_email_verified=True,
+        kvkk_accepted=True,
+        kvkk_accepted_at=now_ts,
     )
     u_ag2 = User(
         full_name="Ayşe Demirci",
         email="ayse@bogaziciprestij.com.tr",
-        password_hash="demo_hash_emlakci_2",
+        password_hash=default_pw_hash,
         phone="0544 355 40 50",
         role="AGENT",
         agency_id=ag_ist.id,
+        is_email_verified=True,
+        kvkk_accepted=True,
+        kvkk_accepted_at=now_ts,
     )
     u_ag3 = User(
         full_name="Kerem Aksoy",
         email="kerem@egekiyi.com.tr",
-        password_hash="demo_hash_emlakci_3",
+        password_hash=default_pw_hash,
         phone="0532 640 35 10",
         role="AGENT",
         agency_id=ag_izm.id,
+        is_email_verified=True,
+        kvkk_accepted=True,
+        kvkk_accepted_at=now_ts,
     )
-    # 2b. Ofislerin Standart Danışman Hesapları (Şifre: 123456)
+    # 2b. Ofislerin Standart Danışman Hesapları (Şifre: 123456 — bcrypt hashli)
     advisor_users = [
         User(
             full_name="Aysun Malbora",
             email="aysun@baskentvizyon.com.tr",
-            password_hash="demo_hash_danisman_1",
+            password_hash=default_pw_hash,
             phone="0533 618 44 19",
             role="AGENT",
             agency_id=ag_ank.id,
+            is_email_verified=True,
+            kvkk_accepted=True,
+            kvkk_accepted_at=now_ts,
         ),
         User(
             full_name="Bektaş Aras",
             email="bektas@baskentvizyon.com.tr",
-            password_hash="demo_hash_danisman_2",
+            password_hash=default_pw_hash,
             phone="0542 309 71 82",
             role="AGENT",
             agency_id=ag_ank.id,
+            is_email_verified=True,
+            kvkk_accepted=True,
+            kvkk_accepted_at=now_ts,
         ),
         User(
             full_name="Elif Sarıoğlu",
             email="elif@baskentvizyon.com.tr",
-            password_hash="demo_hash_danisman_3",
+            password_hash=default_pw_hash,
             phone="0530 842 15 60",
             role="AGENT",
             agency_id=ag_ank.id,
+            is_email_verified=True,
+            kvkk_accepted=True,
+            kvkk_accepted_at=now_ts,
         ),
         User(
             full_name="Murat Soylu",
             email="murat@bogaziciprestij.com.tr",
-            password_hash="demo_hash_danisman_4",
+            password_hash=default_pw_hash,
             phone="0532 780 90 12",
             role="AGENT",
             agency_id=ag_ist.id,
+            is_email_verified=True,
+            kvkk_accepted=True,
+            kvkk_accepted_at=now_ts,
         ),
         User(
             full_name="Bülent Karaaslan",
             email="bulent@bogaziciprestij.com.tr",
-            password_hash="demo_hash_danisman_5",
+            password_hash=default_pw_hash,
             phone="0544 215 63 40",
             role="AGENT",
             agency_id=ag_ist.id,
+            is_email_verified=True,
+            kvkk_accepted=True,
+            kvkk_accepted_at=now_ts,
         ),
         User(
             full_name="Deniz Yılmazer",
             email="deniz@egekiyi.com.tr",
-            password_hash="demo_hash_danisman_6",
+            password_hash=default_pw_hash,
             phone="0535 412 35 88",
             role="AGENT",
             agency_id=ag_izm.id,
+            is_email_verified=True,
+            kvkk_accepted=True,
+            kvkk_accepted_at=now_ts,
         ),
     ]
     db.add_all([u_ag1, u_ag2, u_ag3, *advisor_users])

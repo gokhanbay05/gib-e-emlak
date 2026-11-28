@@ -23,11 +23,31 @@ class RegisterRequest(BaseModel):
     district: str | None = Field(default=None)
     neighborhood: str | None = Field(default=None)
     address_detail: str | None = Field(default=None)
+    kvkk_accepted: bool = Field(default=False, description="BR-1.6 KVKK onayı")
 
 
 class LoginRequest(BaseModel):
     email: str
     password: str
+
+
+class VerifyEmailRequest(BaseModel):
+    email: str
+    code: str
+
+
+class ResendVerificationRequest(BaseModel):
+    email: str
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: str
+
+
+class ResetPasswordRequest(BaseModel):
+    email: str
+    code: str
+    new_password: str
 
 
 class ProfileUpdateRequest(BaseModel):
