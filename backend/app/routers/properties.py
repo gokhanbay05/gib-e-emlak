@@ -1409,6 +1409,13 @@ def create_property(
     )
     prop_status = payload.status.strip().upper()
 
+    assigned_advisor = (payload.advisor_name or "").strip() or None
+    ag_obj = db.get(Agency, payload.agency_id)
+    if ag_obj and (current_user.full_name or "").strip() != (ag_obj.authorized_person or "").strip():
+        assigned_advisor = current_user.full_name
+    elif not assigned_advisor:
+        assigned_advisor = current_user.full_name
+
     new_prop = Property(
         agency_id=payload.agency_id,
         owner_customer_id=owner.id,
@@ -1446,7 +1453,7 @@ def create_property(
         deed_status=(payload.deed_status or "Kat Mülkiyetli").strip(),
         usage_status=(payload.usage_status or "Boş / Hemen Teslim").strip(),
         features_json=json.dumps(cleaned_features, ensure_ascii=False),
-        advisor_name=(payload.advisor_name or "").strip() or None,
+        advisor_name=assigned_advisor,
         latitude=payload.latitude,
         longitude=payload.longitude,
         status_changed_at=utc_now() if prop_status in {"SATILDI", "KIRALANDI"} else None,

@@ -507,6 +507,17 @@ export function PropertiesPage({
     );
   };
 
+  const isPortfolioManager = useMemo(() => {
+    const me = advisors.find(
+      (a) => a.full_name.trim().toLowerCase() === session.full_name.trim().toLowerCase(),
+    );
+    const isFounderMatch =
+      Boolean(liveAgency?.authorized_person) &&
+      liveAgency!.authorized_person.trim().toLowerCase() ===
+        session.full_name.trim().toLowerCase();
+    return Boolean(isFounderMatch || me?.is_founder || me?.can_manage_office);
+  }, [advisors, liveAgency, session.full_name]);
+
   const openCreateFromSellRequest = (req: AgencySellRequestSummary) => {
     openCreateModal();
     setOwnerId(req.customer_id);
@@ -558,7 +569,11 @@ export function PropertiesPage({
     setIsFurnished('false');
     setDeedStatus('Kat Mülkiyetli');
     setUsageStatus('Boş / Hemen Teslim');
-    setAdvisorName(advisors[0]?.full_name ?? 'Selim Karahan');
+    setAdvisorName(
+      isPortfolioManager
+        ? (advisors[0]?.full_name ?? session.full_name)
+        : session.full_name,
+    );
     setSelectedFeatures(ALL_SELECTABLE_FEATURES.slice(0, 10));
     setHeatingType('DOGALGAZ_KOMBI');
     setCity('Ankara');
@@ -755,6 +770,7 @@ export function PropertiesPage({
       }
       setModalOpen(false);
       await loadPortfolio();
+      await loadSellRequests();
     } catch (err) {
       if (err instanceof ApiError && Object.keys(err.fieldErrors).length > 0) {
         setErrors(err.fieldErrors);
@@ -934,7 +950,9 @@ export function PropertiesPage({
               {
                 value: 'SELL_REQUESTS',
                 label: 'Gelen Başvurular',
-                count: sellRequests.filter((s) => (s.status || 'PENDING') === 'PENDING').length,
+                count: sellRequests.filter(
+                  (s) => !s.property_id && (s.status || 'PENDING') !== 'REJECTED',
+                ).length,
               },
             ]}
           />
@@ -1005,14 +1023,16 @@ export function PropertiesPage({
       {/* İlan Kartları Listesi veya Gelen Satış/Kiralama Başvuruları */}
       {statusFilter === 'SELL_REQUESTS' ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          {sellRequests.length === 0 ? (
+          {sellRequests.filter((req) => !req.property_id && (req.status || 'PENDING') !== 'REJECTED').length === 0 ? (
             <Card padding="lg">
               <div style={{ textAlign: 'center', padding: '20px 12px', color: 'var(--color-text-muted)', fontSize: '14px' }}>
-                Ofisinize iletilmiş ev satış / kiralama başvurusu bulunmuyor.
+                Ofisinize iletilmiş bekleyen ev satış / kiralama başvurusu bulunmuyor.
               </div>
             </Card>
           ) : (
-            sellRequests.map((req) => {
+            sellRequests
+              .filter((req) => !req.property_id && (req.status || 'PENDING') !== 'REJECTED')
+              .map((req) => {
               const reqStatus = req.status || 'PENDING';
               const busy = sellRequestBusyId === req.customer_id;
               return (
@@ -1476,12 +1496,22 @@ export function PropertiesPage({
             <div style={{ gridColumn: '1 / -1' }}>
               <Select
                 label="Sorumlu Gayrimenkul Danışmanı"
-                value={advisorName}
+                value={isPortfolioManager ? advisorName : session.full_name}
                 onChange={setAdvisorName}
-                options={advisors.map((a) => ({
-                  value: a.full_name,
-                  label: `${a.full_name} (${a.title})`,
-                }))}
+                disabled={!isPortfolioManager}
+                options={
+                  isPortfolioManager
+                    ? advisors.map((a) => ({
+                        value: a.full_name,
+                        label: `${a.full_name} (${a.title})`,
+                      }))
+                    : [
+                        {
+                          value: session.full_name,
+                          label: `${session.full_name} (Danışman)`,
+                        },
+                      ]
+                }
               />
             </div>
           </div>

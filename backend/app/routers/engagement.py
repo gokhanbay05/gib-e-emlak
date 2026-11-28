@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -252,6 +252,28 @@ def _serialize_message(msg: ChatMessage) -> dict:
     }
 
 
+def _get_customer_ids_for_user(db: Session, current_user: User) -> list[int]:
+    """Kullanıcının kendi müşteri kaydı ve aynı e-posta/telefon/TC ile açılmış satış başvurusu müşteri kayıtlarını döner."""
+    if current_user.role != "CUSTOMER" or current_user.customer_id is None:
+        return []
+    base_cust = db.get(Customer, current_user.customer_id)
+    if base_cust is None:
+        return [int(current_user.customer_id)]
+    filters = [Customer.id == base_cust.id]
+    if base_cust.tc_identity_no:
+        filters.append(Customer.tc_identity_no == base_cust.tc_identity_no)
+    if base_cust.mobile_phone:
+        filters.append(Customer.mobile_phone == base_cust.mobile_phone)
+    email_candidates = {
+        e.strip().lower()
+        for e in (base_cust.email, current_user.email)
+        if e and e.strip()
+    }
+    for em in email_candidates:
+        filters.append(func.lower(Customer.email) == em)
+    return list(db.scalars(select(Customer.id).where(or_(*filters))).all())
+
+
 @router.get("/api/chat/threads")
 def list_chat_threads(
     role: str = Query(...),
@@ -270,7 +292,10 @@ def list_chat_threads(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Yalnızca kendi mesajlarınızı görüntüleyebilirsiniz.",
             )
-        stmt = stmt.where(ChatThread.customer_id == customer_id)
+        my_customer_ids = _get_customer_ids_for_user(db, current_user)
+        if not my_customer_ids:
+            return {"threads": []}
+        stmt = stmt.where(ChatThread.customer_id.in_(my_customer_ids))
     elif upper_role == "AGENT":
         assert_agency_access(current_user, agency_id)
         stmt = stmt.where(ChatThread.agency_id == current_user.agency_id)
@@ -358,10 +383,12 @@ def ensure_or_create_chat_thread(
     return {"thread": _serialize_thread(thread, db)}
 
 
-def _assert_thread_participant(thread: ChatThread, current_user: User) -> None:
+def _assert_thread_participant(
+    thread: ChatThread, current_user: User, db: Session
+) -> None:
     is_customer = (
         current_user.role == "CUSTOMER"
-        and int(current_user.customer_id or 0) == int(thread.customer_id)
+        and int(thread.customer_id) in set(_get_customer_ids_for_user(db, current_user))
     )
     is_agent = (
         current_user.role == "AGENT"
@@ -386,7 +413,7 @@ def list_thread_messages(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Sohbet odası bulunamadı.",
         )
-    _assert_thread_participant(thread, current_user)
+    _assert_thread_participant(thread, current_user, db)
     msgs = list(
         db.scalars(
             select(ChatMessage)
@@ -410,7 +437,7 @@ def send_chat_message(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Sohbet odası bulunamadı.",
         )
-    _assert_thread_participant(thread, current_user)
+    _assert_thread_participant(thread, current_user, db)
 
     content = str(payload.get("content") or "").strip()
     if not content:

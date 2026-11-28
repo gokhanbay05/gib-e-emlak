@@ -509,23 +509,48 @@ export function SellRequestPage({
               <Select
                 label="Gayrimenkul Tipi"
                 value={propertyType}
-                onChange={(v) => setPropertyType(v as PropertyType)}
+                onChange={(v) => {
+                  const nextPt = v as PropertyType;
+                  setPropertyType(nextPt);
+                  if (nextPt === 'ARSA') {
+                    setRoomCount('-');
+                  } else if (nextPt === 'ISYERI') {
+                    setRoomCount('Açık Ofis / Tek Bölüm');
+                  } else if (roomCount === '-' || roomCount === 'Açık Ofis / Tek Bölüm') {
+                    setRoomCount('3+1');
+                  }
+                }}
                 options={[
                   { value: 'DAIRE', label: 'Konut / Daire' },
-                  { value: 'VILLA', label: 'Müstakil Ev / Villa' },
+                  { value: 'MUSTAKIL', label: 'Müstakil Ev' },
+                  { value: 'VILLA', label: 'Villa' },
                   { value: 'ISYERI', label: 'Ticari Ofis / İşyeri' },
                   { value: 'ARSA', label: 'Arsa / Arazi' },
                 ]}
               />
 
-              <Select
-                label="Oda Sayısı"
-                value={roomCount}
-                onChange={setRoomCount}
-                options={['1+0', '1+1', '2+1', '3+1', '4+1', '5+1'].map(
-                  (r) => ({ value: r, label: r }),
-                )}
-              />
+              {propertyType !== 'ARSA' && (
+                <Select
+                  label={propertyType === 'ISYERI' ? 'Bölüm / Alan Yapısı' : 'Oda Sayısı'}
+                  value={roomCount}
+                  onChange={setRoomCount}
+                  options={
+                    propertyType === 'ISYERI'
+                      ? [
+                          { value: 'Açık Ofis / Tek Bölüm', label: 'Açık Ofis / Tek Bölüm' },
+                          { value: '1+0', label: '1 Bölüm (1+0)' },
+                          { value: '1+1', label: '2 Bölüm (1+1)' },
+                          { value: '2+1', label: '3 Bölüm (2+1)' },
+                          { value: '3+1', label: '4 Bölüm (3+1)' },
+                          { value: '4+1', label: '5+ Bölüm' },
+                        ]
+                      : ['1+0', '1+1', '2+1', '3+1', '4+1', '5+1'].map((r) => ({
+                          value: r,
+                          label: r,
+                        }))
+                  }
+                />
+              )}
             </div>
           </div>
         )}
