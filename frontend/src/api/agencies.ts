@@ -111,6 +111,15 @@ export function rejectSellRequest(
   });
 }
 
+export function deleteAgencyAdvisor(
+  agencyId: number,
+  advisorUserId: number,
+): Promise<{ message: string }> {
+  return apiRequest(`/api/agencies/${agencyId}/advisors/${advisorUserId}`, {
+    method: 'DELETE',
+  });
+}
+
 export function updateAgencyWorkingHours(
   agencyId: number,
   payload: {

@@ -131,8 +131,8 @@ export function AgencyStorefrontPage({
   const currentAgency =
     agencies.find((a) => a.id === activeAgencyId) ?? agencies[0];
   const advisors = useMemo(
-    () => getAdvisorsForAgency(activeAgencyId),
-    [activeAgencyId],
+    () => getAdvisorsForAgency(activeAgencyId, currentAgency),
+    [activeAgencyId, currentAgency],
   );
   const selectedAdvisor =
     advisors.find((a) => a.id === selectedAdvisorId) ?? null;

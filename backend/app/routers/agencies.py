@@ -41,6 +41,56 @@ _SELL_REQUEST_NOTES_RE = re.compile(
 router = APIRouter(prefix="/api/agencies", tags=["İşyeri (Emlak Ofisi) Tanımı"])
 
 
+def _serialize_agency_advisors(agency: Agency, db: Session) -> list[dict]:
+    agent_users = list(
+        db.scalars(
+            select(User)
+            .where(User.agency_id == agency.id, User.role == "AGENT")
+            .order_by(User.id.asc())
+        ).all()
+    )
+    founder_lower = (agency.authorized_person or "").strip().lower()
+    advisors = []
+    for u in agent_users:
+        is_founder = (u.full_name or "").strip().lower() == founder_lower
+        advisors.append(
+            {
+                "id": u.id,
+                "agency_id": agency.id,
+                "full_name": u.full_name,
+                "email": u.email,
+                "title": (
+                    "Şirket Yetkilisi & Sorumlu Emlak Danışmanı"
+                    if is_founder
+                    else "Gayrimenkul Danışmanı"
+                ),
+                "phone": u.phone or agency.phone,
+                "avatar_url": u.avatar_url or "",
+                "experience_years": 10 if is_founder else 5,
+                "specialty": "Kurumsal Portföy Yönetimi",
+                "is_founder": is_founder,
+                "can_manage_office": is_founder,
+            }
+        )
+    if not advisors:
+        advisors.append(
+            {
+                "id": agency.id * 1000,
+                "agency_id": agency.id,
+                "full_name": agency.authorized_person,
+                "email": "",
+                "title": "Şirket Yetkilisi & Sorumlu Emlak Danışmanı",
+                "phone": agency.mobile_phone or agency.phone,
+                "avatar_url": agency.logo_url or "",
+                "experience_years": 10,
+                "specialty": "Kurumsal Portföy Yönetimi",
+                "is_founder": True,
+                "can_manage_office": True,
+            }
+        )
+    return advisors
+
+
 def serialize_agency(agency: Agency, db: Session) -> dict:
     property_count = (
         db.scalar(
@@ -119,6 +169,7 @@ def serialize_agency(agency: Agency, db: Session) -> dict:
             "average": review_avg,
             "count": int(review_count),
         },
+        "advisors": _serialize_agency_advisors(agency, db),
         "stats": {
             "property_count": property_count,
             "active_property_count": active_property_count,
@@ -754,6 +805,91 @@ def create_agency_advisor_account(
             "phone": new_user.phone,
             "agency_id": new_user.agency_id,
         },
+        "advisors": _serialize_agency_advisors(agency, db),
+    }
+
+
+@router.get("/{agency_id}/advisors")
+def list_agency_advisors(
+    agency_id: int,
+    db: Session = Depends(get_db),
+) -> dict:
+    agency = db.get(Agency, agency_id)
+    if agency is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Emlak işletmesi bulunamadı.",
+        )
+    return {"advisors": _serialize_agency_advisors(agency, db)}
+
+
+@router.delete("/{agency_id}/advisors/{advisor_user_id}")
+def delete_agency_advisor(
+    agency_id: int,
+    advisor_user_id: int,
+    current_user: User = Depends(require_agent),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Ofis yöneticisi kurucu dışındaki danışman hesabını siler; mevcut ilan/randevuları kurucuya devreder."""
+    assert_agency_access(current_user, agency_id)
+    agency = db.get(Agency, agency_id)
+    if agency is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Emlak işletmesi bulunamadı.",
+        )
+
+    if (current_user.full_name or "").strip().lower() != (agency.authorized_person or "").strip().lower():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Danışman silme işlemi yalnızca ofis yetkilisi tarafından yapılabilir.",
+        )
+
+    target = db.get(User, advisor_user_id)
+    if target is None or target.agency_id != agency_id or target.role != "AGENT":
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Silinecek danışman kaydı ofisinizde bulunamadı.",
+        )
+
+    if int(target.id) == int(current_user.id) or (
+        (target.full_name or "").strip().lower() == (agency.authorized_person or "").strip().lower()
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Ofis kurucu yetkilisi silinemez.",
+        )
+
+    target_name = target.full_name
+    fallback_name = agency.authorized_person
+
+    for prop in db.scalars(
+        select(Property).where(
+            Property.agency_id == agency_id, Property.advisor_name == target_name
+        )
+    ).all():
+        prop.advisor_name = fallback_name
+
+    for appt in db.scalars(
+        select(Appointment).where(
+            Appointment.agency_id == agency_id, Appointment.advisor_name == target_name
+        )
+    ).all():
+        appt.advisor_name = fallback_name
+
+    for thr in db.scalars(
+        select(ChatThread).where(
+            ChatThread.agency_id == agency_id, ChatThread.advisor_name == target_name
+        )
+    ).all():
+        thr.advisor_name = fallback_name
+
+    db.delete(target)
+    db.commit()
+
+    return {
+        "message": f"{target_name} danışman kaydı silindi.",
+        "advisors": _serialize_agency_advisors(agency, db),
     }
 
 

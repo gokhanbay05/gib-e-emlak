@@ -90,7 +90,10 @@ export function CalendarPage({
   onNotify,
 }: CalendarPageProps) {
   const agencyId = session.agency?.id ?? 1;
-  const advisors = useMemo(() => getAdvisorsForAgency(agencyId), [agencyId]);
+  const advisors = useMemo(
+    () => getAdvisorsForAgency(agencyId, session.agency),
+    [agencyId, session.agency],
+  );
   const currentAdvisor = advisors.find(
     (a) => a.full_name === session.full_name,
   );

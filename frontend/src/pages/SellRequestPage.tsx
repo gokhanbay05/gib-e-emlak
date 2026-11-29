@@ -944,10 +944,10 @@ export function SellRequestPage({
                   marginBottom: '8px',
                 }}
               >
-                Ofis Danışmanları ({getAdvisorsForAgency(inspectAgencyModal.id).length})
+                Ofis Danışmanları ({getAdvisorsForAgency(inspectAgencyModal.id, inspectAgencyModal).length})
               </div>
               <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                {getAdvisorsForAgency(inspectAgencyModal.id).map((adv) => (
+                {getAdvisorsForAgency(inspectAgencyModal.id, inspectAgencyModal).map((adv) => (
                   <Badge key={adv.id} variant="neutral">
                     {adv.full_name}
                   </Badge>

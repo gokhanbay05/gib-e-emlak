@@ -70,6 +70,19 @@ export interface AgencyRecord {
     average: number;
     count: number;
   };
+  advisors?: {
+    id: number;
+    agency_id: number;
+    full_name: string;
+    email?: string;
+    title: string;
+    phone: string;
+    avatar_url: string;
+    experience_years: number;
+    specialty: string;
+    is_founder?: boolean;
+    can_manage_office: boolean;
+  }[];
   stats: {
     property_count: number;
     active_property_count: number;

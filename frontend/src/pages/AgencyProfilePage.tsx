@@ -9,11 +9,13 @@ import {
   Printer,
   Save,
   ShieldCheck,
+  Trash2,
   Users,
 } from 'lucide-react';
 import {
   approveAgencyTtbs,
   createAgencyAdvisorAccount,
+  deleteAgencyAdvisor,
   fetchAgencyById,
   fetchPendingTtbsAgencies,
   updateAgencyById,
@@ -36,8 +38,8 @@ import {
 } from '../components/core';
 import { DetailSplitLayout, PageContainer } from '../components/layout';
 import {
-  addCustomAdvisor,
   getAdvisorsForAgency,
+  removeCustomAdvisor,
   toggleAdvisorOfficePermission,
   type AgencyAdvisor,
 } from '../lib/advisors';
@@ -69,12 +71,14 @@ export function AgencyProfilePage({
   const agencyId = session.agency?.id ?? 1;
   const [agency, setAgency] = useState<AgencyRecord | null>(null);
   const [advisors, setAdvisors] = useState<AgencyAdvisor[]>(() =>
-    getAdvisorsForAgency(agencyId),
+    getAdvisorsForAgency(agencyId, session.agency),
   );
   // Aktif görüntüleyen danışman simülasyonu (Yetki paylaşımını test edebilmek için)
   const [actingAdvisorId, setActingAdvisorId] = useState<number>(
-    () => getAdvisorsForAgency(agencyId)[0]?.id ?? 101,
+    () => getAdvisorsForAgency(agencyId, session.agency)[0]?.id ?? 101,
   );
+  const [confirmDeleteAdvisorId, setConfirmDeleteAdvisorId] = useState<number | null>(null);
+  const [deletingAdvisorId, setDeletingAdvisorId] = useState<number | null>(null);
 
   // Ofis alanları
   const [name, setName] = useState('');
@@ -129,11 +133,11 @@ export function AgencyProfilePage({
         setAddress(a.address || '');
         setLogoUrl(a.logo_url || '');
         setDescription(a.description || '');
+        const realList = getAdvisorsForAgency(agencyId, a);
+        setAdvisors(realList);
+        if (realList[0]) setActingAdvisorId(realList[0].id);
       })
       .catch(() => {});
-    const list = getAdvisorsForAgency(agencyId);
-    setAdvisors(list);
-    if (list[0]) setActingAdvisorId(list[0].id);
     if (agencyId === 1) {
       void fetchPendingTtbsAgencies()
         .then((res) => setPendingAgencies(res.agencies))
@@ -255,7 +259,7 @@ export function AgencyProfilePage({
     }
     const nextVal = !target.can_manage_office;
     toggleAdvisorOfficePermission(target.id, nextVal);
-    setAdvisors(getAdvisorsForAgency(agencyId));
+    setAdvisors(getAdvisorsForAgency(agencyId, agency));
     onNotify(
       nextVal
         ? `${target.full_name} danışmanına Ofis Yönetim Yetkisi tanımlandı.`
@@ -362,18 +366,20 @@ export function AgencyProfilePage({
         email: advEmail.trim(),
         password: advPassword,
       });
-      addCustomAdvisor({
-        agency_id: agencyId,
-        full_name: advName.trim(),
-        title: advTitle.trim() || 'Gayrimenkul Danışmanı',
-        phone: advPhone.trim(),
-        avatar_url:
-          'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=240&q=80',
-        experience_years: 5,
-        specialty: advSpecialty.trim(),
-        can_manage_office: advCanManage,
-      });
-      setAdvisors(getAdvisorsForAgency(agencyId));
+      const refreshed = await fetchAgencyById(agencyId);
+      setAgency(refreshed.agency);
+      const nextList = getAdvisorsForAgency(agencyId, refreshed.agency);
+      if (advCanManage) {
+        const createdAdv = nextList.find(
+          (a) =>
+            a.full_name.toLocaleLowerCase('tr-TR') ===
+            advName.trim().toLocaleLowerCase('tr-TR'),
+        );
+        if (createdAdv) {
+          toggleAdvisorOfficePermission(createdAdv.id, true);
+        }
+      }
+      setAdvisors(getAdvisorsForAgency(agencyId, refreshed.agency));
       setAdvisorModalOpen(false);
       setAdvName('');
       setAdvPhone('');
@@ -385,6 +391,26 @@ export function AgencyProfilePage({
       onNotify(
         err instanceof Error ? err.message : 'Danışman hesabı oluşturulamadı.',
       );
+    }
+  };
+
+  const handleDeleteAdvisor = async (adv: AgencyAdvisor) => {
+    if (!hasOfficeManagePermission || adv.is_founder) return;
+    setDeletingAdvisorId(adv.id);
+    try {
+      const res = await deleteAgencyAdvisor(agencyId, adv.id);
+      removeCustomAdvisor(agencyId, adv.full_name);
+      const refreshed = await fetchAgencyById(agencyId);
+      setAgency(refreshed.agency);
+      setAdvisors(getAdvisorsForAgency(agencyId, refreshed.agency));
+      setConfirmDeleteAdvisorId(null);
+      onNotify(res.message);
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : 'Danışman silinemedi.',
+      );
+    } finally {
+      setDeletingAdvisorId(null);
     }
   };
 
@@ -629,20 +655,55 @@ export function AgencyProfilePage({
                     </div>
 
                     {!adv.is_founder && (
-                      <Button
-                        variant={
-                          adv.can_manage_office ? 'outline-primary' : 'outline'
-                        }
-                        size="xs"
-                        pill
-                        disabled={!hasOfficeManagePermission}
-                        leftIcon={<KeyRound size={13} />}
-                        onClick={() => handleTogglePermission(adv)}
-                      >
-                        {adv.can_manage_office
-                          ? 'Yönetim Yetkisini Kaldır'
-                          : 'Ofis Yönetim Yetkisi Ver'}
-                      </Button>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <Button
+                          variant={
+                            adv.can_manage_office ? 'outline-primary' : 'outline'
+                          }
+                          size="xs"
+                          pill
+                          disabled={!hasOfficeManagePermission}
+                          leftIcon={<KeyRound size={13} />}
+                          onClick={() => handleTogglePermission(adv)}
+                        >
+                          {adv.can_manage_office
+                            ? 'Yönetim Yetkisini Kaldır'
+                            : 'Ofis Yönetim Yetkisi Ver'}
+                        </Button>
+                        {confirmDeleteAdvisorId === adv.id ? (
+                          <>
+                            <Button
+                              variant="primary"
+                              size="xs"
+                              pill
+                              disabled={!hasOfficeManagePermission || deletingAdvisorId === adv.id}
+                              leftIcon={<Trash2 size={13} />}
+                              onClick={() => void handleDeleteAdvisor(adv)}
+                            >
+                              {deletingAdvisorId === adv.id ? 'Siliniyor...' : 'Silmeyi Onayla'}
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="xs"
+                              pill
+                              onClick={() => setConfirmDeleteAdvisorId(null)}
+                            >
+                              Vazgeç
+                            </Button>
+                          </>
+                        ) : (
+                          <Button
+                            variant="outline"
+                            size="xs"
+                            pill
+                            disabled={!hasOfficeManagePermission}
+                            leftIcon={<Trash2 size={13} />}
+                            onClick={() => setConfirmDeleteAdvisorId(adv.id)}
+                          >
+                            Danışmanı Sil
+                          </Button>
+                        )}
+                      </div>
                     )}
                   </div>
                 ))}

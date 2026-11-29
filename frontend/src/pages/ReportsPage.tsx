@@ -197,7 +197,10 @@ export function ReportsPage({ session }: ReportsPageProps) {
       .catch(() => {});
   }, [agencyId, startDate, endDate, rangeError]);
 
-  const advisors = useMemo(() => getAdvisorsForAgency(agencyId), [agencyId]);
+  const advisors = useMemo(
+    () => getAdvisorsForAgency(agencyId, session.agency),
+    [agencyId, session.agency],
+  );
 
   const inSelectedRange = (isoStr?: string) => {
     if (!isoStr || !startDate || !endDate) return true;

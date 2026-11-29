@@ -176,7 +176,7 @@ export function AgenciesDirectoryPage({
         ) : (
           <div className="property-cards-stack">
             {filteredAgencies.map((ag) => {
-              const advisors = getAdvisorsForAgency(ag.id);
+              const advisors = getAdvisorsForAgency(ag.id, ag);
               return (
                 <Card
                   key={ag.id}

@@ -1,4 +1,4 @@
-import type { PropertyRecord } from '../types';
+import type { AgencyRecord, PropertyRecord } from '../types';
 import {
   formatHeatingTypeLabel,
   formatListingTypeLabel,
@@ -169,11 +169,73 @@ export function getAllAdvisors(): AgencyAdvisor[] {
   }));
 }
 
-export function getAdvisorsForAgency(agencyId: number): AgencyAdvisor[] {
+export interface AgencyLike {
+  id?: number;
+  authorized_person?: string | null;
+  phone?: string | null;
+  mobile_phone?: string | null;
+  logo_url?: string | null;
+  ttbs_status?: 'APPROVED' | 'PENDING_APPROVAL' | null;
+  is_ttbs_verified?: boolean;
+  advisors?: AgencyAdvisor[];
+}
+
+export function getAdvisorsForAgency(
+  agencyId: number,
+  agency?: AgencyLike | null,
+): AgencyAdvisor[] {
+  const overrides = getPermissionOverrides();
+  if (agency?.advisors && agency.advisors.length > 0) {
+    return agency.advisors.map((adv) => ({
+      ...adv,
+      can_manage_office: adv.is_founder
+        ? true
+        : overrides[adv.id] !== undefined
+          ? overrides[adv.id]
+          : Boolean(adv.can_manage_office),
+    }));
+  }
   const all = getAllAdvisors();
   const list = all.filter((a) => a.agency_id === agencyId);
   if (list.length > 0) return list;
-  return all.filter((a) => a.agency_id === 1);
+  if (agency) {
+    const resolvedAgencyId = agency.id ?? agencyId;
+    return [
+      {
+        id: resolvedAgencyId * 1000,
+        agency_id: resolvedAgencyId,
+        full_name: agency.authorized_person || 'Ofis Yetkilisi',
+        title: 'Şirket Yetkilisi & Sorumlu Emlak Danışmanı',
+        phone: agency.mobile_phone || agency.phone || '',
+        avatar_url: agency.logo_url || '',
+        experience_years: 10,
+        specialty: 'Kurumsal Portföy Yönetimi',
+        is_founder: true,
+        can_manage_office: true,
+      },
+    ];
+  }
+  return [];
+}
+
+export function removeCustomAdvisor(agencyId: number, advisorIdOrName: number | string): void {
+  try {
+    const raw = localStorage.getItem(CUSTOM_ADVISORS_STORAGE_KEY);
+    if (!raw) return;
+    const custom = JSON.parse(raw) as AgencyAdvisor[];
+    const filtered = custom.filter(
+      (a) =>
+        !(
+          a.agency_id === agencyId &&
+          (a.id === advisorIdOrName ||
+            a.full_name.toLocaleLowerCase('tr-TR') ===
+              String(advisorIdOrName).toLocaleLowerCase('tr-TR'))
+        ),
+    );
+    localStorage.setItem(CUSTOM_ADVISORS_STORAGE_KEY, JSON.stringify(filtered));
+  } catch {
+    // ignore
+  }
 }
 
 export function addCustomAdvisor(
@@ -214,7 +276,10 @@ export function toggleAdvisorOfficePermission(
  * Eğer ilan oluşturulurken advisor_name seçildiyse o danışmanı eşleştirir.
  */
 export function getPropertyAdvisor(property: PropertyRecord): AgencyAdvisor {
-  const agencyAdvisors = getAdvisorsForAgency(property.agency_id || 1);
+  const agencyAdvisors = getAdvisorsForAgency(
+    property.agency_id || 1,
+    property.agency as AgencyRecord | undefined,
+  );
   if (property.advisor_name) {
     const matched = agencyAdvisors.find(
       (a) =>
@@ -223,7 +288,23 @@ export function getPropertyAdvisor(property: PropertyRecord): AgencyAdvisor {
     );
     if (matched) return matched;
   }
-  return agencyAdvisors[property.id % agencyAdvisors.length];
+  if (agencyAdvisors.length > 0) {
+    return agencyAdvisors[property.id % agencyAdvisors.length];
+  }
+  return {
+    id: (property.agency_id || 1) * 1000,
+    agency_id: property.agency_id || 1,
+    full_name:
+      property.advisor_name ||
+      property.agency?.authorized_person ||
+      'Sorumlu Danışman',
+    title: 'Gayrimenkul Danışmanı',
+    phone: property.agency?.phone || '',
+    avatar_url: property.agency?.logo_url || '',
+    experience_years: 5,
+    specialty: 'Portföy Danışmanı',
+    can_manage_office: false,
+  };
 }
 
 export interface DistrictIndexSeriesPoint {

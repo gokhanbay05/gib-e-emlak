@@ -48,6 +48,7 @@ import { PageContainer } from '../components/layout';
 import {
   getAdvisorsForAgency,
   getPropertyAdvisor,
+  type AgencyLike,
 } from '../lib/advisors';
 import { formatPriceTL, getPropertyGallery } from '../lib/utils';
 import type {
@@ -282,7 +283,6 @@ export function PropertiesPage({
   onNotify,
 }: PropertiesPageProps) {
   const agencyId = session.agency?.id ?? 1;
-  const advisors = useMemo(() => getAdvisorsForAgency(agencyId), [agencyId]);
 
   const [properties, setProperties] = useState<PropertyRecord[]>([]);
   const [counts, setCounts] = useState<PropertyCounts>({
@@ -333,7 +333,7 @@ export function PropertiesPage({
   const [deedStatus, setDeedStatus] = useState('Kat Mülkiyetli');
   const [usageStatus, setUsageStatus] = useState('Boş / Hemen Teslim');
   const [advisorName, setAdvisorName] = useState(
-    advisors[0]?.full_name ?? 'Selim Karahan',
+    session.full_name || 'Selim Karahan',
   );
   const [selectedFeatures, setSelectedFeatures] = useState<string[]>(
     ALL_SELECTABLE_FEATURES.slice(0, 10),
@@ -353,7 +353,13 @@ export function PropertiesPage({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [liveAgency, setLiveAgency] = useState(session.agency ?? null);
+  const [liveAgency, setLiveAgency] = useState<AgencyLike | null>(
+    session.agency ?? null,
+  );
+  const advisors = useMemo(
+    () => getAdvisorsForAgency(agencyId, liveAgency),
+    [agencyId, liveAgency],
+  );
   const [sellRequests, setSellRequests] = useState<AgencySellRequestSummary[]>([]);
   const [sellRequestBusyId, setSellRequestBusyId] = useState<number | null>(null);
 
@@ -513,7 +519,7 @@ export function PropertiesPage({
     );
     const isFounderMatch =
       Boolean(liveAgency?.authorized_person) &&
-      liveAgency!.authorized_person.trim().toLowerCase() ===
+      (liveAgency?.authorized_person ?? '').trim().toLowerCase() ===
         session.full_name.trim().toLowerCase();
     return Boolean(isFounderMatch || me?.is_founder || me?.can_manage_office);
   }, [advisors, liveAgency, session.full_name]);
