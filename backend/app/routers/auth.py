@@ -174,36 +174,14 @@ def register_user(payload: RegisterRequest, db: Session = Depends(get_db)) -> di
     province_name = ""
 
     if role == "AGENT":
-        import os
-
-        service_down = bool(payload.ttbs_service_unavailable) or (
-            os.getenv("TTBS_SERVICE_UNAVAILABLE", "").strip().lower()
-            in {"1", "true", "yes"}
+        ttbs_ok, province_name, ttbs_msg = validate_ttbs_number(
+            payload.ttbs_document_no or "",
+            db=db,
+            agency_model=Agency,
+            check_duplicate=True,
         )
-        cleaned_ttbs = re.sub(r"\s+", "", payload.ttbs_document_no or "")
-        if service_down:
-            if not re.fullmatch(r"\d{7}", cleaned_ttbs):
-                field_errors["ttbs_document_no"] = (
-                    "Yetki Belge No 7 haneli sayısal olmalıdır."
-                )
-            elif db.scalar(
-                select(Agency).where(Agency.ttbs_document_no == cleaned_ttbs)
-            ):
-                field_errors["ttbs_document_no"] = (
-                    "Bu yetki belge numarası sistemde zaten kayıtlı."
-                )
-            else:
-                ttbs_msg = "Doğrulama servisine ulaşılamadı — Hesap 'Onay Bekliyor' durumunda oluşturuldu"
-                province_name = "Onay Bekliyor"
-        else:
-            ttbs_ok, province_name, ttbs_msg = validate_ttbs_number(
-                payload.ttbs_document_no or "",
-                db=db,
-                agency_model=Agency,
-                check_duplicate=True,
-            )
-            if not ttbs_ok:
-                field_errors["ttbs_document_no"] = ttbs_msg
+        if not ttbs_ok:
+            field_errors["ttbs_document_no"] = ttbs_msg
 
         if not payload.agency_name or len(payload.agency_name.strip()) < 3:
             field_errors["agency_name"] = "Emlak ofisi ismi en az 3 karakter olmalıdır."
@@ -247,12 +225,6 @@ def register_user(payload: RegisterRequest, db: Session = Depends(get_db)) -> di
             if payload.logo_url and payload.logo_url.strip()
             else random.choice(DEFAULT_AGENCY_LOGOS)
         )
-        import os
-
-        is_pending_ttbs = bool(payload.ttbs_service_unavailable) or (
-            os.getenv("TTBS_SERVICE_UNAVAILABLE", "").strip().lower()
-            in {"1", "true", "yes"}
-        )
         new_agency = Agency(
             name=payload.agency_name.strip(),  # type: ignore[union-attr]
             authorized_person=full_name,
@@ -263,8 +235,8 @@ def register_user(payload: RegisterRequest, db: Session = Depends(get_db)) -> di
             phone=formatted_office_phone,
             mobile_phone=formatted_phone,
             ttbs_document_no=re.sub(r"\s+", "", payload.ttbs_document_no or ""),
-            is_ttbs_verified=not is_pending_ttbs,
-            ttbs_status="PENDING_APPROVAL" if is_pending_ttbs else "APPROVED",
+            is_ttbs_verified=True,
+            ttbs_status="APPROVED",
             logo_url=assigned_logo,
             description=f"{payload.agency_name.strip()} ({province_name})",
         )

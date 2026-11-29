@@ -185,58 +185,6 @@ def list_agencies(db: Session = Depends(get_db)) -> dict:
     return {"agencies": [serialize_agency(a, db) for a in agencies]}
 
 
-@router.get("/pending-approvals")
-def list_pending_ttbs_agencies(
-    current_user: User = Depends(require_agent),
-    db: Session = Depends(get_db),
-) -> dict:
-    """Belge doğrulama servisine ulaşılamadığı için 'Onay Bekliyor' durumundaki ofisleri listeler."""
-    if int(current_user.agency_id or 0) != 1:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Yalnızca sistem yöneticisi onay bekleyen ofisleri görüntüleyebilir.",
-        )
-    pending = db.scalars(
-        select(Agency)
-        .where(
-            or_(
-                Agency.ttbs_status == "PENDING_APPROVAL",
-                Agency.is_ttbs_verified.is_(False),
-            )
-        )
-        .order_by(Agency.created_at.desc(), Agency.id.desc())
-    ).all()
-    return {"agencies": [serialize_agency(a, db) for a in pending]}
-
-
-@router.post("/{agency_id}/approve-ttbs")
-def approve_agency_ttbs(
-    agency_id: int,
-    current_user: User = Depends(require_agent),
-    db: Session = Depends(get_db),
-) -> dict:
-    """Sistem yöneticisi 'Onay Bekliyor' durumundaki emlak ofisini manuel olarak onaylar."""
-    if int(current_user.agency_id or 0) != 1:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Yalnızca sistem yöneticisi manuel TTBS onayı verebilir.",
-        )
-    agency = db.get(Agency, agency_id)
-    if agency is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Emlak işletmesi kaydı bulunamadı.",
-        )
-    agency.is_ttbs_verified = True
-    agency.ttbs_status = "APPROVED"
-    db.commit()
-    db.refresh(agency)
-    return {
-        "message": f"'{agency.name}' (TTBS: {agency.ttbs_document_no}) manuel olarak onaylandı ve aktif hale getirildi.",
-        "agency": serialize_agency(agency, db),
-    }
-
-
 @router.get("/{agency_id}")
 def get_agency_detail(agency_id: int, db: Session = Depends(get_db)) -> dict:
     agency = db.get(Agency, agency_id)

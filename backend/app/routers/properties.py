@@ -383,14 +383,6 @@ def _validate_and_resolve_property(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Emlak işletmesi kaydı bulunamadı.",
         )
-    if not agency.is_ttbs_verified or (agency.ttbs_status or "APPROVED") != "APPROVED":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=(
-                "Yetki belgeniz 'Onay Bekliyor' durumundadır. "
-                "Yönetici manuel onayı tamamlanmadan ilan giremezsiniz."
-            ),
-        )
 
     field_errors: dict[str, str] = {}
     prop_status = payload.status.strip().upper()

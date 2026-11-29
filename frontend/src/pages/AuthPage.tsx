@@ -107,7 +107,6 @@ export function AuthPage({
   const logoFileRef = useRef<HTMLInputElement | null>(null);
   const [ttbsVerification, setTtbsVerification] =
     useState<TTBSVerifyResult | null>(null);
-  const [ttbsServiceDown, setTtbsServiceDown] = useState(false);
 
   // E-posta doğrulama
   const [pendingVerifyEmail, setPendingVerifyEmail] = useState('');
@@ -306,7 +305,6 @@ export function AuthPage({
         ...(role === 'AGENT'
           ? {
               ttbs_document_no: ttbsNo.trim(),
-              ttbs_service_unavailable: ttbsServiceDown,
               agency_name: agencyName.trim(),
               office_phone: officePhone.trim(),
               logo_url: logoUrl || undefined,
@@ -1190,29 +1188,6 @@ export function AuthPage({
                   {ttbsVerification.message}
                 </Badge>
               )}
-
-              <label
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  fontSize: '12px',
-                  color: 'var(--color-text-muted)',
-                  cursor: 'pointer',
-                }}
-              >
-                <input
-                  type="checkbox"
-                  checked={ttbsServiceDown}
-                  onChange={(e) => setTtbsServiceDown(e.target.checked)}
-                  style={{ accentColor: 'var(--color-primary)' }}
-                />
-                <span>
-                  Belge doğrulama servisine ulaşılamıyor (Hesabı
-                  &quot;Onay Bekliyor&quot; olarak oluştur, yönetici manuel
-                  onaylasın)
-                </span>
-              </label>
 
               <div
                 style={{

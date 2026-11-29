@@ -842,11 +842,6 @@ export function PropertiesPage({
     void executeQuickStatusChange(property.id, nextStatus);
   };
 
-  const effectiveAgency = liveAgency ?? session.agency;
-  const isAgencyPendingApproval =
-    effectiveAgency?.ttbs_status === 'PENDING_APPROVAL' ||
-    effectiveAgency?.is_ttbs_verified === false;
-
   const handleOpenPrintSheet = async (url: string) => {
     try {
       await openAuthenticatedPrintSheet(url);
@@ -896,12 +891,6 @@ export function PropertiesPage({
           <Button
             variant="primary"
             pill
-            disabled={isAgencyPendingApproval}
-            title={
-              isAgencyPendingApproval
-                ? 'Yetki belgeniz Onay Bekliyor durumundadır'
-                : undefined
-            }
             leftIcon={<Plus size={16} />}
             onClick={openCreateModal}
           >
@@ -910,23 +899,6 @@ export function PropertiesPage({
         </div>
       }
     >
-      {isAgencyPendingApproval && (
-        <Card
-          padding="sm"
-          style={{
-            marginBottom: '16px',
-            backgroundColor: 'var(--color-warning-bg)',
-            borderColor: 'var(--color-warning-border)',
-            color: 'var(--color-warning-text)',
-            fontSize: '13px',
-            fontWeight: 600,
-          }}
-        >
-          Ofisinizin Taşınmaz Ticareti Yetki Belgesi şu an{' '}
-          <strong>Onay Bekliyor</strong> durumundadır. Sistem yöneticisi
-          belgenizi manuel olarak onaylayana kadar yeni ilan giremezsiniz.
-        </Card>
-      )}
       {/* Üst Sekmeler ve Filtre Çubuğu */}
       <Card style={{ marginBottom: '16px' }}>
         <div
@@ -1201,7 +1173,6 @@ export function PropertiesPage({
                   <Button
                     variant="primary"
                     pill
-                    disabled={isAgencyPendingApproval}
                     leftIcon={<Plus size={15} />}
                     onClick={openCreateModal}
                   >

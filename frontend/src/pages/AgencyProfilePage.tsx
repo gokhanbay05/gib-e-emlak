@@ -13,11 +13,9 @@ import {
   Users,
 } from 'lucide-react';
 import {
-  approveAgencyTtbs,
   createAgencyAdvisorAccount,
   deleteAgencyAdvisor,
   fetchAgencyById,
-  fetchPendingTtbsAgencies,
   updateAgencyById,
   uploadAgencyLogo,
 } from '../api/agencies';
@@ -101,9 +99,6 @@ export function AgencyProfilePage({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const logoFileRef = useRef<HTMLInputElement | null>(null);
-  const [pendingAgencies, setPendingAgencies] = useState<AgencyRecord[]>([]);
-  const [approvingId, setApprovingId] = useState<number | null>(null);
-  const isSystemAdmin = agencyId === 1;
 
   // Yeni Danışman Ekleme Modalı
   const [advisorModalOpen, setAdvisorModalOpen] = useState(false);
@@ -138,11 +133,6 @@ export function AgencyProfilePage({
         if (realList[0]) setActingAdvisorId(realList[0].id);
       })
       .catch(() => {});
-    if (agencyId === 1) {
-      void fetchPendingTtbsAgencies()
-        .then((res) => setPendingAgencies(res.agencies))
-        .catch(() => {});
-    }
   }, [agencyId]);
 
   useEffect(() => {
@@ -228,21 +218,6 @@ export function AgencyProfilePage({
   ) {
     neighborhoodOptions.unshift({ value: neighborhood, label: neighborhood });
   }
-
-  const handleApprovePendingAgency = async (targetId: number) => {
-    setApprovingId(targetId);
-    try {
-      const res = await approveAgencyTtbs(targetId);
-      setPendingAgencies((prev) => prev.filter((a) => a.id !== targetId));
-      onNotify(res.message);
-    } catch (err) {
-      onNotify(
-        err instanceof Error ? err.message : 'Ofis manuel olarak onaylanamadı.',
-      );
-    } finally {
-      setApprovingId(null);
-    }
-  };
 
   const actingAdvisor =
     advisors.find((a) => a.id === actingAdvisorId) ?? advisors[0];
@@ -442,85 +417,6 @@ export function AgencyProfilePage({
         </>
       }
     >
-      {(agency?.ttbs_status === 'PENDING_APPROVAL' ||
-        agency?.is_ttbs_verified === false) && (
-        <Card
-          padding="sm"
-          style={{
-            marginBottom: '16px',
-            backgroundColor: 'var(--color-warning-bg)',
-            borderColor: 'var(--color-warning-border)',
-            color: 'var(--color-warning-text)',
-            fontSize: '13px',
-            fontWeight: 600,
-          }}
-        >
-          Yetki belgeniz <strong>Onay Bekliyor</strong> durumundadır.
-          Sistem yöneticisi manuel onay verdikten sonra ilan yayınlayabilirsiniz.
-        </Card>
-      )}
-
-      {isSystemAdmin && pendingAgencies.length > 0 && (
-        <Card
-          padding="md"
-          style={{
-            marginBottom: '16px',
-            borderColor: 'var(--color-warning-border)',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '8px',
-              marginBottom: '10px',
-              flexWrap: 'wrap',
-            }}
-          >
-            <span style={{ fontWeight: 800, fontSize: '15px' }}>
-              Yönetici Manuel TTBS Onayı Bekleyen Ofisler
-            </span>
-            <Badge variant="warning">{pendingAgencies.length} Bekleyen</Badge>
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            {pendingAgencies.map((pa) => (
-              <div
-                key={pa.id}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '10px',
-                  flexWrap: 'wrap',
-                  padding: '10px 12px',
-                  borderRadius: '10px',
-                  backgroundColor: 'var(--color-bg-surface-alt)',
-                }}
-              >
-                <div style={{ fontSize: '13px' }}>
-                  <strong>{pa.name}</strong> · Yetkili: {pa.authorized_person} ·
-                  TTBS: <strong>{pa.ttbs_document_no}</strong> ({pa.district}/
-                  {pa.city})
-                </div>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  pill
-                  disabled={approvingId === pa.id}
-                  leftIcon={<CheckCircle2 size={14} />}
-                  onClick={() => void handleApprovePendingAgency(pa.id)}
-                >
-                  {approvingId === pa.id
-                    ? 'Onaylanıyor...'
-                    : 'Belgeyi Manuel Onayla'}
-                </Button>
-              </div>
-            ))}
-          </div>
-        </Card>
-      )}
-
       {!hasOfficeManagePermission && (
         <Card
           padding="sm"

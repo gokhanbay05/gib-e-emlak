@@ -158,21 +158,3 @@ export function uploadAgencyLogo(
     body: formData,
   });
 }
-
-export function fetchPendingTtbsAgencies(): Promise<{
-  agencies: AgencyRecord[];
-}> {
-  return apiRequest<{ agencies: AgencyRecord[] }>(
-    '/api/agencies/pending-approvals',
-  );
-}
-
-export function approveAgencyTtbs(agencyId: number): Promise<{
-  message: string;
-  agency: AgencyRecord;
-}> {
-  return apiRequest<{ message: string; agency: AgencyRecord }>(
-    `/api/agencies/${agencyId}/approve-ttbs`,
-    { method: 'POST' },
-  );
-}
