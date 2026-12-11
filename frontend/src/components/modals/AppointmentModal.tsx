@@ -1,23 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import {
-  Calendar,
-  CheckCircle2,
-  ChevronDown,
-  Phone,
-  ShieldCheck,
-  User,
-} from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   createAppointment,
   fetchCalendarOverview,
 } from '../../api/appointments';
 import { verifyTcIdentity } from '../../api/engagement';
 import { getPropertyAdvisor } from '../../lib/advisors';
-import {
-  getIstanbulWeekdayShort,
-  toIstanbulDateKey,
-  toIstanbulTimeHHMM,
-} from '../../lib/utils';
+import { getIstanbulWeekdayShort, toIstanbulDateKey } from '../../lib/utils';
 import type {
   AppointmentPurpose,
   AppointmentType,
@@ -26,9 +14,16 @@ import type {
   PropertyRecord,
   UserSession,
 } from '../../types';
-import { formatDigitsOnly, formatTurkishPhone } from '../../utils/formatters';
 import { isValidTcIdentityNo } from '../../utils/validation';
-import { Button, Input, Modal, Select } from '../core';
+import { Button, Modal } from '../core';
+import { AppointmentVisitorFields } from './AppointmentVisitorFields';
+import { SlotPickerGrid } from './SlotPickerGrid';
+import {
+  computeOccupiedHours,
+  computePastHours,
+  generateTimeSlots,
+  type WorkingHoursConfig,
+} from './slotAvailability';
 
 export interface AppointmentModalProps {
   property: PropertyRecord | null;
@@ -37,18 +32,6 @@ export interface AppointmentModalProps {
   onBooked: (msg: string) => void;
   onRequireAuth: () => void;
 }
-
-const DEFAULT_SLOTS = [
-  '09:00',
-  '10:00',
-  '11:00',
-  '12:00',
-  '13:00',
-  '14:00',
-  '15:00',
-  '16:00',
-  '17:00',
-];
 
 /**
  * Madde 8 & 9: Seçilen ilanın sorumlu danışmanının o günkü aktif randevularını,
@@ -84,13 +67,7 @@ export function AppointmentModal({
     CalendarAppointmentRecord[]
   >([]);
   const [blockedSlots, setBlockedSlots] = useState<BlockedSlotRecord[]>([]);
-  const [workingHours, setWorkingHours] = useState<{
-    start_hour: number;
-    end_hour: number;
-    break_start_hour?: number | null;
-    break_end_hour?: number | null;
-    working_days: string[];
-  }>({
+  const [workingHours, setWorkingHours] = useState<WorkingHoursConfig>({
     start_hour: 9,
     end_hour: 18,
     working_days: ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'],
@@ -136,95 +113,24 @@ export function AppointmentModal({
       .catch(() => {});
   }, [property, advisor?.full_name]);
 
-  const timeSlots = useMemo(() => {
-    const startH = Math.max(7, Math.min(20, workingHours.start_hour || 9));
-    const endH = Math.max(startH + 1, Math.min(22, workingHours.end_hour || 18));
-    const list: string[] = [];
-    for (let h = startH; h < endH; h += 1) {
-      list.push(`${String(h).padStart(2, '0')}:00`);
-    }
-    return list.length > 0 ? list : DEFAULT_SLOTS;
-  }, [workingHours.start_hour, workingHours.end_hour]);
+  const timeSlots = useMemo(
+    () => generateTimeSlots(workingHours.start_hour, workingHours.end_hour),
+    [workingHours.start_hour, workingHours.end_hour],
+  );
 
   const selectedWeekday = useMemo(() => getIstanbulWeekdayShort(date), [date]);
   const isWorkingDay = workingHours.working_days.includes(selectedWeekday);
 
-  // Seçilen tarihte dolu olan saatleri (+03:00 Türkiye saatiyle) hesapla (FR-5.2, BR-5.2)
-  const occupiedHours = useMemo(() => {
-    const taken = new Set<string>();
-    const markRange = (startIso: string, endIso: string) => {
-      const startDateKey = toIstanbulDateKey(startIso);
-      const endDateKey = endIso ? toIstanbulDateKey(endIso) : startDateKey;
-      if (startDateKey > date || endDateKey < date) return;
+  const occupiedHours = useMemo(
+    () =>
+      computeOccupiedHours(date, existingAppts, blockedSlots, workingHours),
+    [existingAppts, blockedSlots, date, workingHours],
+  );
 
-      const startTime = toIstanbulTimeHHMM(startIso);
-      const startH = startDateKey < date ? 0 : Number(startTime.slice(0, 2));
-      if (Number.isNaN(startH)) return;
-
-      let effectiveEndH = startH + 1;
-      if (endDateKey > date) {
-        effectiveEndH = 24;
-      } else if (endIso) {
-        const endTime = toIstanbulTimeHHMM(endIso);
-        const endHRaw = Number(endTime.slice(0, 2));
-        const endMin = Number(endTime.slice(3, 5));
-        if (!Number.isNaN(endHRaw)) {
-          effectiveEndH = Math.max(
-            startH + 1,
-            endMin > 0 ? endHRaw + 1 : endHRaw,
-          );
-        }
-      }
-
-      for (let h = startH; h < effectiveEndH; h += 1) {
-        taken.add(`${String(h).padStart(2, '0')}:00`);
-      }
-    };
-
-    for (const appt of existingAppts) {
-      if (appt.status === 'AKTIF') {
-        markRange(appt.start_time, appt.end_time);
-      }
-    }
-    for (const blk of blockedSlots) {
-      markRange(blk.start_time, blk.end_time);
-    }
-    if (
-      workingHours.break_start_hour != null &&
-      workingHours.break_end_hour != null
-    ) {
-      for (
-        let h = workingHours.break_start_hour;
-        h < workingHours.break_end_hour;
-        h += 1
-      ) {
-        taken.add(`${String(h).padStart(2, '0')}:00`);
-      }
-    }
-    return taken;
-  }, [
-    existingAppts,
-    blockedSlots,
-    date,
-    workingHours.break_start_hour,
-    workingHours.break_end_hour,
-  ]);
-
-  // Seçili tarih bugünse mevcut saatten önceki (veya başlamış) saatleri hesapla
-  const pastHours = useMemo(() => {
-    const past = new Set<string>();
-    if (date !== todayIso) return past;
-    const currentHour = Number(
-      toIstanbulTimeHHMM(new Date().toISOString()).slice(0, 2),
-    );
-    for (const s of timeSlots) {
-      const slotHour = Number(s.slice(0, 2));
-      if (slotHour <= currentHour) {
-        past.add(s);
-      }
-    }
-    return past;
-  }, [date, todayIso, timeSlots]);
+  const pastHours = useMemo(
+    () => computePastHours(date, todayIso, timeSlots),
+    [date, todayIso, timeSlots],
+  );
 
   const disabledHours = useMemo(() => {
     const merged = new Set<string>(occupiedHours);
@@ -249,7 +155,9 @@ export function AppointmentModal({
       return;
     }
     if (!isWorkingDay) {
-      setError(`Seçili gün (${selectedWeekday}) ofisin çalışma günleri dışındadır.`);
+      setError(
+        `Seçili gün (${selectedWeekday}) ofisin çalışma günleri dışındadır.`,
+      );
       return;
     }
     const nameClean = (customerName || session.full_name).trim();
@@ -265,7 +173,9 @@ export function AppointmentModal({
       return;
     }
     if (pastHours.has(slot)) {
-      setError('Seçtiğiniz saat dilimi geçmiştedir. Lütfen ileri bir saat seçiniz.');
+      setError(
+        'Seçtiğiniz saat dilimi geçmiştedir. Lütfen ileri bir saat seçiniz.',
+      );
       return;
     }
     if (occupiedHours.has(slot)) {
@@ -346,183 +256,51 @@ export function AppointmentModal({
           </div>
         </div>
 
-        {!isWorkingDay && (
-          <div
-            style={{
-              padding: '9px 12px',
-              borderRadius: '10px',
-              backgroundColor: 'var(--color-warning-bg, rgba(245,158,11,0.14))',
-              color: '#b45309',
-              fontSize: '12.5px',
-              fontWeight: 600,
-            }}
-          >
-            Ofis seçili tarihte ({selectedWeekday}) kapalıdır. Lütfen çalışma günlerinden ({workingHours.working_days.join(', ')}) birini seçiniz.
-          </div>
-        )}
+        <SlotPickerGrid
+          date={date}
+          todayIso={todayIso}
+          slot={slot}
+          timeSlots={timeSlots}
+          pastHours={pastHours}
+          occupiedHours={occupiedHours}
+          isWorkingDay={isWorkingDay}
+          selectedWeekday={selectedWeekday}
+          workingDays={workingHours.working_days}
+          onDateChange={setDate}
+          onSlotChange={setSlot}
+        />
 
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns:
-              'repeat(auto-fit, minmax(min(100%, 160px), 1fr))',
-            gap: '12px',
+        <AppointmentVisitorFields
+          appointmentType={appointmentType}
+          purpose={purpose}
+          customerName={customerName}
+          customerPhone={customerPhone}
+          tcIdentityNo={tcIdentityNo}
+          tcVerified={tcVerified}
+          tcChecking={tcChecking}
+          notes={notes}
+          onAppointmentTypeChange={setAppointmentType}
+          onPurposeChange={setPurpose}
+          onCustomerNameChange={setCustomerName}
+          onCustomerPhoneChange={setCustomerPhone}
+          onTcIdentityChange={(val) => {
+            setTcIdentityNo(val);
+            setTcVerified(false);
           }}
-        >
-          <Input
-            label="Randevu Tarihi"
-            type="date"
-            min={todayIso}
-            value={date}
-            onChange={(e) => setDate(e.target.value)}
-            icon={<Calendar size={15} />}
-          />
-          <div className="select-container">
-            <label className="select-label">Saat Dilimi</label>
-            <div className="select-wrapper">
-              <select
-                value={slot}
-                onChange={(e) => setSlot(e.target.value)}
-                className="select-field"
-              >
-                {timeSlots.map((s) => {
-                  const isPast = pastHours.has(s);
-                  const isTaken = occupiedHours.has(s);
-                  const isDisabled = isPast || isTaken;
-                  const endH = String(Number(s.slice(0, 2)) + 1).padStart(
-                    2,
-                    '0',
-                  );
-                  const statusLabel = isPast
-                    ? 'Geçti'
-                    : isTaken
-                      ? 'Dolu'
-                      : 'Müsait';
-                  return (
-                    <option key={s} value={s} disabled={isDisabled}>
-                      {`${s} - ${endH}:00 (${statusLabel})`}
-                    </option>
-                  );
-                })}
-              </select>
-              <span className="select-chevron">
-                <ChevronDown size={15} />
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <Select
-          label="Görüşme Şekli"
-          value={appointmentType}
-          onChange={(v) => setAppointmentType(v as AppointmentType)}
-          options={[
-            { value: 'FIZIKI', label: 'Yerinde Fiziki Konut Gösterimi' },
-            { value: 'TELEFON', label: 'Telefon / Online Ön Bilgilendirme' },
-          ]}
-        />
-
-        <Select
-          label="Randevu Amacı"
-          value={purpose}
-          onChange={(v) => setPurpose(v as AppointmentPurpose)}
-          options={[
-            { value: 'ILAN_GOSTERIMI', label: 'Mülk Görme / Yerinde İnceleme' },
-            {
-              value: 'MULK_SATIS_YETKISI',
-              label: 'Mülkümü Listelemek İstiyorum',
-            },
-            { value: 'GENEL_DANISMANLIK', label: 'Genel Danışmanlık' },
-          ]}
-        />
-
-        <Input
-          label="Adınız Soyadınız"
-          value={customerName}
-          onChange={(e) => setCustomerName(e.target.value)}
-          icon={<User size={15} />}
-          placeholder="Ad Soyad"
-        />
-
-        <Input
-          label="Cep Telefonunuz"
-          value={customerPhone}
-          onChange={(e) =>
-            setCustomerPhone(formatTurkishPhone(e.target.value))
-          }
-          icon={<Phone size={15} />}
-          placeholder="0 (5XX) XXX XX XX"
-        />
-
-        <div>
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'flex-end',
-              gap: '8px',
-            }}
-          >
-            <div style={{ flex: 1 }}>
-              <Input
-                label="T.C. Kimlik Numaranız"
-                value={tcIdentityNo}
-                maxLength={11}
-                onChange={(e) => {
-                  setTcIdentityNo(formatDigitsOnly(e.target.value, 11));
-                  setTcVerified(false);
-                }}
-                icon={<ShieldCheck size={15} />}
-                placeholder="11 haneli T.C. Kimlik No"
-              />
-            </div>
-            <Button
-              variant={tcVerified ? 'secondary' : 'outline'}
-              size="sm"
-              pill
-              disabled={tcChecking || tcIdentityNo.length !== 11}
-              style={{ flexShrink: 0, height: '40px' }}
-              onClick={async () => {
-                setTcChecking(true);
-                setError(null);
-                try {
-                  const res = await verifyTcIdentity(tcIdentityNo);
-                  if (res.is_valid) {
-                    setTcVerified(true);
-                  } else {
-                    setError(res.message);
-                  }
-                } catch {
-                  setError('Kimlik doğrulanamadı.');
-                } finally {
-                  setTcChecking(false);
-                }
-              }}
-            >
-              {tcVerified ? (
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#ffffff' }}>
-                  <CheckCircle2 size={14} /> Doğrulandı
-                </span>
-              ) : tcChecking ? (
-                'Sorgulanıyor...'
-              ) : (
-                'NVİ Doğrula'
-              )}
-            </Button>
-          </div>
-          <div style={{ fontSize: '11.5px', color: 'var(--color-text-muted)', marginTop: '4px' }}>
-            Yer gösterimi güvenliği ve sahtecilik önleme için T.C. Kimlik doğrulaması zorunludur.
-          </div>
-        </div>
-
-        <Input
-          label="Danışmana Notunuz (Opsiyonel)"
-          multiline
-          rows={2}
-          maxLength={250}
-          showCharCount
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-          placeholder="Örn: Hafta sonu ailemle görmek istiyorum..."
+          onVerifyTc={async () => {
+            setTcChecking(true);
+            setError(null);
+            try {
+              const res = await verifyTcIdentity(tcIdentityNo);
+              if (res.is_valid) setTcVerified(true);
+              else setError(res.message);
+            } catch {
+              setError('Kimlik doğrulanamadı.');
+            } finally {
+              setTcChecking(false);
+            }
+          }}
+          onNotesChange={setNotes}
         />
 
         {error && (

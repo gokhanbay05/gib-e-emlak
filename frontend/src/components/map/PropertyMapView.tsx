@@ -4,32 +4,24 @@ import Map, {
   NavigationControl,
   type MapRef,
 } from 'react-map-gl/maplibre';
-import type { StyleSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import useSupercluster from 'use-supercluster';
-import {
-  Globe,
-  Heart,
-  LayoutGrid,
-  Map as MapIcon,
-  MapPin,
-  Maximize2,
-  RotateCcw,
-  SlidersHorizontal,
-  X,
-} from 'lucide-react';
 import type { PropertyRecord } from '../../types';
+import { cn, formatCompactPriceTRY } from '../../lib/utils';
 import {
-  cn,
-  formatCompactPriceTRY,
-  formatPriceTL,
-  getPropertyGallery,
-} from '../../lib/utils';
+  getMapStyleSpec,
+  getPropertyCoords,
+  type MapStyleMode,
+} from './mapStyles';
 import {
-  formatListingTypeLabel,
-  formatPropertyTypeLabel,
-} from '../../utils/formatters';
-import { Button } from '../core';
+  clearSavedViewport,
+  readSavedMapStyle,
+  readSavedViewport,
+  saveMapStyle,
+  saveViewport,
+} from './mapViewportStorage';
+import { MapPreviewCard } from './MapPreviewCard';
+import { MapStyleControls } from './MapStyleControls';
 import '../../css/map/Map.css';
 
 export interface PropertyMapViewProps {
@@ -41,104 +33,6 @@ export interface PropertyMapViewProps {
   onToggleFavorite: (propertyId: number) => void;
   onOpenMobileFilter?: () => void;
   onExitMap?: () => void;
-}
-
-const CITY_COORDS: Record<string, { lat: number; lng: number }> = {
-  Ankara: { lat: 39.9208, lng: 32.8541 },
-  İstanbul: { lat: 41.0082, lng: 28.9784 },
-  İzmir: { lat: 38.4237, lng: 27.1428 },
-  Antalya: { lat: 36.8841, lng: 30.7056 },
-};
-
-function getPropertyCoords(p: PropertyRecord): { lat: number; lng: number } {
-  if (
-    typeof p.latitude === 'number' &&
-    typeof p.longitude === 'number' &&
-    !Number.isNaN(p.latitude) &&
-    !Number.isNaN(p.longitude)
-  ) {
-    return { lat: p.latitude, lng: p.longitude };
-  }
-  const base = CITY_COORDS[p.city] ?? CITY_COORDS.Ankara;
-  const offsetLat = ((p.id * 17) % 100 - 50) * 0.0018;
-  const offsetLng = ((p.id * 31) % 100 - 50) * 0.0022;
-  return { lat: base.lat + offsetLat, lng: base.lng + offsetLng };
-}
-
-// API Key varsa GeoSocial'daki gibi MapTiler vektör stili kullanılır; yoksa anahtarsız OpenStreetMap raster stili yüklenir
-const MAPTILER_KEY = (
-  import.meta as unknown as { env?: Record<string, string | undefined> }
-).env?.VITE_MAPTILER_KEY?.trim();
-
-const FALLBACK_RASTER_STYLE: StyleSpecification = {
-  version: 8,
-  sources: {
-    'osm-standard': {
-      type: 'raster',
-      tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
-      tileSize: 256,
-      attribution: '© OpenStreetMap contributors',
-    },
-  },
-  layers: [
-    {
-      id: 'osm-standard-layer',
-      type: 'raster',
-      source: 'osm-standard',
-      minzoom: 0,
-      maxzoom: 19,
-    },
-  ],
-};
-
-const FALLBACK_SATELLITE_STYLE: StyleSpecification = {
-  version: 8,
-  sources: {
-    'esri-satellite': {
-      type: 'raster',
-      tiles: [
-        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-      ],
-      tileSize: 256,
-      attribution: '© Esri, Maxar, Earthstar Geographics',
-    },
-  },
-  layers: [
-    {
-      id: 'esri-satellite-layer',
-      type: 'raster',
-      source: 'esri-satellite',
-      minzoom: 0,
-      maxzoom: 19,
-    },
-  ],
-};
-
-const MAP_VIEWPORT_STORAGE_KEY = 'gib_emlak_map_viewport_v1';
-const MAP_STYLE_STORAGE_KEY = 'gib_emlak_map_style_v1';
-
-interface SavedMapViewport {
-  longitude: number;
-  latitude: number;
-  zoom: number;
-}
-
-function readSavedViewport(): SavedMapViewport | null {
-  try {
-    const raw = sessionStorage.getItem(MAP_VIEWPORT_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as SavedMapViewport;
-    if (
-      typeof parsed.longitude === 'number' &&
-      typeof parsed.latitude === 'number' &&
-      typeof parsed.zoom === 'number'
-    ) {
-      return parsed;
-    }
-  } catch {
-    // ignore
-  }
-  return null;
 }
 
 /**
@@ -169,16 +63,15 @@ export function PropertyMapView({
   const [activeProperty, setActiveProperty] = useState<PropertyRecord | null>(
     null,
   );
-  const [mapStyleMode, setMapStyleMode] = useState<'streets' | 'hybrid'>(() => {
-    const saved = localStorage.getItem(MAP_STYLE_STORAGE_KEY);
-    return saved === 'hybrid' ? 'hybrid' : 'streets';
-  });
+  const [mapStyleMode, setMapStyleMode] = useState<MapStyleMode>(() =>
+    readSavedMapStyle(),
+  );
   const [isDarkTheme, setIsDarkTheme] = useState(() =>
     document.documentElement.classList.contains('dark'),
   );
 
   useEffect(() => {
-    localStorage.setItem(MAP_STYLE_STORAGE_KEY, mapStyleMode);
+    saveMapStyle(mapStyleMode);
   }, [mapStyleMode]);
 
   useEffect(() => {
@@ -241,18 +134,11 @@ export function PropertyMapView({
       setZoom(currentZoom);
       if (persist && !initialFocusSingle) {
         const center = map.getCenter();
-        try {
-          sessionStorage.setItem(
-            MAP_VIEWPORT_STORAGE_KEY,
-            JSON.stringify({
-              longitude: center.lng,
-              latitude: center.lat,
-              zoom: currentZoom,
-            }),
-          );
-        } catch {
-          // ignore
-        }
+        saveViewport({
+          longitude: center.lng,
+          latitude: center.lat,
+          zoom: currentZoom,
+        });
       }
     },
     [initialFocusSingle],
@@ -281,11 +167,7 @@ export function PropertyMapView({
   }, [properties, bounds]);
 
   const handleResetView = () => {
-    try {
-      sessionStorage.removeItem(MAP_VIEWPORT_STORAGE_KEY);
-    } catch {
-      // ignore
-    }
+    clearSavedViewport();
     mapRef.current?.flyTo({
       center: [31.8, 39.2],
       zoom: 5.6,
@@ -294,15 +176,7 @@ export function PropertyMapView({
     setActiveProperty(null);
   };
 
-  const mapStyleSpec: string | StyleSpecification = MAPTILER_KEY
-    ? mapStyleMode === 'hybrid'
-      ? `https://api.maptiler.com/maps/hybrid/style.json?key=${MAPTILER_KEY}`
-      : isDarkTheme
-        ? `https://api.maptiler.com/maps/streets-v2-dark/style.json?key=${MAPTILER_KEY}`
-        : `https://api.maptiler.com/maps/streets-v2/style.json?key=${MAPTILER_KEY}`
-    : mapStyleMode === 'hybrid'
-      ? FALLBACK_SATELLITE_STYLE
-      : FALLBACK_RASTER_STYLE;
+  const mapStyleSpec = getMapStyleSpec(mapStyleMode, isDarkTheme);
 
   return (
     <div className="geosocial-map-container">
@@ -398,208 +272,26 @@ export function PropertyMapView({
         })}
       </Map>
 
-      {/* Sağ Üst Harita / Uydu Görünüm Anahtarı */}
-      <div className="map-style-switcher" role="group" aria-label="Harita görünüm stili">
-        <button
-          type="button"
-          className={cn(
-            'map-style-switch-btn',
-            mapStyleMode === 'streets' && 'is-active',
-          )}
-          onClick={() => setMapStyleMode('streets')}
-          title="Detaylı Sokak & Çevre Haritası"
-        >
-          <MapIcon size={13} />
-          <span>Harita</span>
-        </button>
-        <button
-          type="button"
-          className={cn(
-            'map-style-switch-btn',
-            mapStyleMode === 'hybrid' && 'is-active',
-          )}
-          onClick={() => setMapStyleMode('hybrid')}
-          title="Gerçek Uydu & Karma Görünüm"
-        >
-          <Globe size={13} />
-          <span>Uydu</span>
-        </button>
-      </div>
-
-      {/* Sol Üst Görünür Bölge Bilgi Hapı */}
-      {!initialFocusSingle && (
-        <div className="slippy-bounds-pill">
-          <MapPin size={15} color="var(--color-primary)" />
-          <span>
-            Harita alanında <strong>{visibleCount}</strong> gayrimenkul
-            görüntüleniyor
-          </span>
-          <button
-            type="button"
-            onClick={handleResetView}
-            style={{
-              background: 'none',
-              border: 'none',
-              color: 'var(--color-primary)',
-              cursor: 'pointer',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '4px',
-              fontWeight: 700,
-              fontSize: '12px',
-              padding: '2px 6px',
-            }}
-            title="Tüm Türkiye Görünümüne Dön"
-          >
-            <RotateCcw size={13} />
-            <span>Sıfırla</span>
-          </button>
-        </div>
-      )}
-
-      {/* Mobilde Alt Orta Hızlı Kontrol Hapı (Detay haritasında da Harita/Uydu anahtarı görünür) */}
-      <div className="map-mobile-bottom-bar" role="group" aria-label="Mobil harita kontrolleri">
-        <button
-          type="button"
-          className={cn(
-            'map-style-switch-btn',
-            mapStyleMode === 'streets' && 'is-active',
-          )}
-          onClick={() => setMapStyleMode('streets')}
-        >
-          <MapIcon size={13} />
-          <span>Harita</span>
-        </button>
-        <button
-          type="button"
-          className={cn(
-            'map-style-switch-btn',
-            mapStyleMode === 'hybrid' && 'is-active',
-          )}
-          onClick={() => setMapStyleMode('hybrid')}
-        >
-          <Globe size={13} />
-          <span>Uydu</span>
-        </button>
-        {!initialFocusSingle && onOpenMobileFilter && (
-          <button
-            type="button"
-            className="map-style-switch-btn"
-            onClick={onOpenMobileFilter}
-          >
-            <SlidersHorizontal size={13} />
-            <span>Filtre</span>
-          </button>
-        )}
-        {!initialFocusSingle && onExitMap && (
-          <button
-            type="button"
-            className="map-style-switch-btn"
-            onClick={onExitMap}
-          >
-            <LayoutGrid size={13} />
-            <span>Liste</span>
-          </button>
-        )}
-      </div>
+      <MapStyleControls
+        mapStyleMode={mapStyleMode}
+        onChangeStyleMode={setMapStyleMode}
+        initialFocusSingle={initialFocusSingle}
+        visibleCount={visibleCount}
+        onResetView={handleResetView}
+        onOpenMobileFilter={onOpenMobileFilter}
+        onExitMap={onExitMap}
+      />
 
       {/* Seçili İlan Önizleme Kartı (Tamamı Tıklanabilir) */}
       {activeProperty && !initialFocusSingle && (
-        <div
-          className="slippy-preview-card"
-          onClick={() => onSelectProperty(activeProperty)}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              onSelectProperty(activeProperty);
-            }
-          }}
-        >
-          <div style={{ position: 'relative', height: '165px' }}>
-            <img
-              src={getPropertyGallery(activeProperty)[0]}
-              alt={activeProperty.title}
-              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-            />
-            {!hideCustomerActions && (
-              <button
-                type="button"
-                className="prop-fav-overlay-btn"
-                style={{ right: '46px' }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onToggleFavorite(activeProperty.id);
-                }}
-              >
-                <Heart
-                  size={15}
-                  fill={
-                    favoriteIds.has(activeProperty.id) ? 'currentColor' : 'none'
-                  }
-                />
-              </button>
-            )}
-            <button
-              type="button"
-              className="prop-fav-overlay-btn"
-              onClick={(e) => {
-                e.stopPropagation();
-                setActiveProperty(null);
-              }}
-              aria-label="Kapat"
-            >
-              <X size={16} />
-            </button>
-            <span className="prop-photo-count-pill">
-              {formatListingTypeLabel(activeProperty.listing_type)} •{' '}
-              {formatPropertyTypeLabel(activeProperty.property_type)}
-            </span>
-          </div>
-
-          <div
-            style={{
-              padding: '14px 16px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '8px',
-            }}
-          >
-            <div
-              style={{
-                fontSize: '18px',
-                fontWeight: 800,
-                color: 'var(--color-primary)',
-              }}
-            >
-              {formatPriceTL(activeProperty.price)}
-            </div>
-            <div
-              style={{
-                fontSize: '13.5px',
-                fontWeight: 700,
-                lineHeight: 1.35,
-              }}
-            >
-              {activeProperty.title}
-            </div>
-            <div style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>
-              {activeProperty.room_count} • {activeProperty.gross_sqm} m² •{' '}
-              {activeProperty.district} / {activeProperty.city}
-            </div>
-            <Button
-              variant="primary"
-              size="sm"
-              pill
-              fullWidth
-              rightIcon={<Maximize2 size={13} />}
-              onClick={() => onSelectProperty(activeProperty)}
-            >
-              İlan Detayına Git
-            </Button>
-          </div>
-        </div>
+        <MapPreviewCard
+          property={activeProperty}
+          isFavorited={favoriteIds.has(activeProperty.id)}
+          hideCustomerActions={hideCustomerActions}
+          onSelect={onSelectProperty}
+          onToggleFavorite={onToggleFavorite}
+          onClose={() => setActiveProperty(null)}
+        />
       )}
     </div>
   );

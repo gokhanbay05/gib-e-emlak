@@ -1,0 +1,16 @@
+export type NavDestination =
+  | 'agency'
+  | 'agencies-directory'
+  | 'agency-storefront'
+  | 'customers'
+  | 'properties'
+  | 'search'
+  | 'calendar'
+  | 'ai-match'
+  | 'reports'
+  | 'marketplace'
+  | 'property-detail'
+  | 'sell-request'
+  | 'profile'
+  | 'auth'
+  | 'system';

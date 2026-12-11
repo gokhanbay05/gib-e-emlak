@@ -7,7 +7,18 @@ import type {
   PropertyStatus,
   PropertyType,
 } from '../types';
-import { apiRequest, getStoredAuthToken } from './client';
+import { apiRequest } from './client';
+
+export {
+  buildBulkPropertyPrintSheetUrl,
+  buildPropertyPrintSheetUrl,
+  openAuthenticatedPrintSheet,
+} from '../utils/printSheet';
+export {
+  fetchAiPropertyRecommendations,
+  type AiCriterionChip,
+  type AiRecommendationItem,
+} from './aiSearch';
 
 export interface FetchPropertiesParams {
   agency_id?: number;
@@ -213,112 +224,4 @@ export function fetchPropertyInfoSheet(
   return apiRequest<PropertyInfoSheetData>(
     `/api/properties/${propertyId}/info-sheet${suffix}`,
   );
-}
-
-export function buildPropertyPrintSheetUrl(
-  propertyId: number,
-  customerId?: number | null,
-  autoPrint = true,
-): string {
-  const qs = new URLSearchParams();
-  if (customerId !== undefined && customerId !== null) {
-    qs.set('customer_id', String(customerId));
-  }
-  qs.set('auto_print', autoPrint ? '1' : '0');
-  return `/api/properties/${propertyId}/print-sheet?${qs.toString()}`;
-}
-
-export function buildBulkPropertyPrintSheetUrl(
-  propertyIds: number[],
-  autoPrint = true,
-): string {
-  const qs = new URLSearchParams();
-  qs.set('ids', propertyIds.join(','));
-  qs.set('auto_print', autoPrint ? '1' : '0');
-  return `/api/properties/bulk-print-sheet?${qs.toString()}`;
-}
-
-export async function openAuthenticatedPrintSheet(url: string): Promise<void> {
-  const win = window.open('', '_blank');
-  if (!win) {
-    throw new Error(
-      'Yazdırma penceresi açılamadı. Lütfen tarayıcı popup engelleyicisini kapatıp tekrar deneyin.',
-    );
-  }
-
-  const token = getStoredAuthToken();
-  let res: Response;
-  try {
-    res = await fetch(url, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    });
-  } catch {
-    win.close();
-    throw new Error(
-      'Bilgi fişi yüklenirken sunucuya bağlanılamadı. Lütfen tekrar deneyin.',
-    );
-  }
-
-  if (!res.ok) {
-    win.close();
-    let detailMsg = 'Bilgi fişi oluşturulamadı.';
-    try {
-      const payload = (await res.json()) as {
-        detail?: string | { message?: string };
-      };
-      if (typeof payload?.detail === 'string') {
-        detailMsg = payload.detail;
-      } else if (
-        payload?.detail &&
-        typeof payload.detail === 'object' &&
-        payload.detail.message
-      ) {
-        detailMsg = String(payload.detail.message);
-      }
-    } catch {
-      // ignore json parse errors
-    }
-    throw new Error(detailMsg);
-  }
-
-  const html = await res.text();
-  win.document.open();
-  win.document.write(html);
-  win.document.close();
-}
-
-export interface AiCriterionChip {
-  key: string;
-  label: string;
-  value: string;
-}
-
-export interface AiRecommendationItem {
-  property: PropertyRecord;
-  score: number;
-  explanation: string;
-  highlights: string[];
-}
-
-export function fetchAiPropertyRecommendations(
-  prompt: string,
-  excludedKeys: string[] = [],
-): Promise<{
-  engine: string;
-  extracted_criteria?: AiCriterionChip[];
-  is_exact_match?: boolean;
-  message?: string | null;
-  recommendations: AiRecommendationItem[];
-}> {
-  return apiRequest<{
-    engine: string;
-    extracted_criteria?: AiCriterionChip[];
-    is_exact_match?: boolean;
-    message?: string | null;
-    recommendations: AiRecommendationItem[];
-  }>('/api/properties/ai-recommend', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ prompt, excluded_keys: excludedKeys }),
-  });
 }

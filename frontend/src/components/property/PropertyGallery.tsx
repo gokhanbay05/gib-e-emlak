@@ -1,12 +1,7 @@
 import React, { useRef, useState } from 'react';
-import {
-  ChevronLeft,
-  ChevronRight,
-  Heart,
-  Search,
-} from 'lucide-react';
+import { ChevronLeft, ChevronRight, Heart, Search } from 'lucide-react';
 import { cn } from '../../lib/utils';
-import { Button } from '../core';
+import { GalleryLightbox } from './GalleryLightbox';
 import '../../css/property/PropertyGallery.css';
 
 export interface PropertyGalleryProps {
@@ -292,110 +287,28 @@ export function PropertyGallery({
       </div>
 
       {lightboxOpen && (
-        <div
-          className="prop-lightbox-backdrop"
-          onClick={() => {
+        <GalleryLightbox
+          images={images}
+          title={title}
+          safeIndex={safeIndex}
+          zoomScale={zoomScale}
+          pan={pan}
+          dragOffset={dragOffset}
+          isDragging={isDragging}
+          onClose={() => {
             setZoomScale(1);
             setLightboxOpen(false);
           }}
-        >
-          <div
-            className="prop-lightbox-topbar"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ fontSize: '14px', fontWeight: 700 }}>
-              <span className="prop-lightbox-title">{title} • </span>
-              <span>{safeIndex + 1} / {images.length}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setZoomScale(1);
-                setLightboxOpen(false);
-              }}
-              aria-label="Kapat"
-              style={{
-                padding: '6px',
-                border: 'none',
-                background: 'transparent',
-                color: '#ffffff',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: 'pointer',
-                fontSize: '22px',
-                lineHeight: 1,
-                fontWeight: 500,
-              }}
-            >
-              ✕
-            </button>
-          </div>
-
-          <div
-            className="prop-lightbox-stage"
-            style={{ touchAction: 'none', overflow: 'hidden' }}
-            onClick={(e) => e.stopPropagation()}
-            onTouchStart={handleTouchStart}
-            onTouchMove={handleTouchMove}
-            onTouchEnd={handleTouchEnd}
-            onDoubleClick={() => {
-              if (zoomScale > 1.05) resetZoom();
-              else setZoomScale(2.2);
-            }}
-          >
-            {images.length > 1 && (
-              <button
-                type="button"
-                className="prop-lightbox-arrow is-left"
-                onClick={handlePrev}
-                aria-label="Önceki Fotoğraf"
-              >
-                <ChevronLeft size={22} />
-              </button>
-            )}
-            <div
-              className="prop-carousel-track"
-              style={{
-                transform: `translate3d(calc(-${safeIndex * 100}% + ${zoomScale > 1.05 ? 0 : dragOffset}px), 0, 0)`,
-                transition: isDragging
-                  ? 'none'
-                  : 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)',
-              }}
-            >
-              {images.map((url, idx) => (
-                <div key={`lb-${url}-${idx}`} className="prop-carousel-slide">
-                  <img
-                    src={url}
-                    alt={`${title} - ${idx + 1}`}
-                    className="prop-lightbox-img"
-                    draggable={false}
-                    style={
-                      idx === safeIndex
-                        ? {
-                            transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoomScale})`,
-                            transition: isDragging
-                              ? 'none'
-                              : 'transform 0.18s ease-out',
-                          }
-                        : undefined
-                    }
-                  />
-                </div>
-              ))}
-            </div>
-            {images.length > 1 && (
-              <button
-                type="button"
-                className="prop-lightbox-arrow is-right"
-                onClick={handleNext}
-                aria-label="Sonraki Fotoğraf"
-              >
-                <ChevronRight size={22} />
-              </button>
-            )}
-          </div>
-        </div>
+          onPrev={handlePrev}
+          onNext={handleNext}
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
+          onDoubleClick={() => {
+            if (zoomScale > 1.05) resetZoom();
+            else setZoomScale(2.2);
+          }}
+        />
       )}
     </>
   );
