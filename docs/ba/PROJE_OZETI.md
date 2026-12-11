@@ -1,15 +1,15 @@
 # GİB e-Emlak Proje Özeti ve Kapsam Kararları
 
-Bu doküman, [Ana İş Analizi ve Gereksinim Dokümanı](../analysis/index.html) içindeki 9 modülün kısa özetini, kapsam önceliklendirme kararlarını ve temel başarı metriklerini bir araya getirir.
+Bu doküman, ana İş Analizi ve Gereksinim Dokümanı içindeki 9 modülün kısa özetini, kapsam önceliklendirme kararlarını, temel başarı metriklerini ve veritabanı ilişkilerini bir araya getirir.
 
 ## 1. Proje Amacı ve Çözülen Problem
 
-Emlak ofisleri günlük işlerini çoğu zaman dağınık Excel tabloları, telefon notları ve harici ilan siteleri üzerinden yürütür. Bu durum mükerrer veya mülk sahibi doğrulanmamış ilanlara, çakışan gösterim randevularına ve müşteri taleplerinin takip edilememesine yol açar.
+Emlak ofisleri günlük işlerini çoğu zaman dağınık tablolar, telefon notları ve harici ilan siteleri üzerinden yürütür. Bu durum mükerrer veya mülk sahibi doğrulanmamış ilanlara, çakışan gösterim randevularına ve müşteri taleplerinin takip edilememesine yol açar.
 
 GİB e-Emlak bu süreci tek bir web uygulamasında toplar:
 - Emlak ofisleri yetki belgesi doğrulamasıyla sisteme katılır, danışmanlarını ve portföylerini tek yerden yönetir.
 - Müşteri kayıtları KVKK kurallarına uygun şekilde tutulur ve mülk sahibi kaydı olmadan ilan açılamaz.
-- Alıcı ve kiracılar filtre, harita ve doğal dil aramasıyla aktif ilanları inceler, müsait saatlere randevu alır ve ofisle uygulama içinden iletişim kurar.
+- Ziyaretçiler ve bireysel müşteriler filtre, harita ve doğal dil aramasıyla aktif ilanları inceler, müsait saatlere randevu alır ve ofisle uygulama içinden iletişim kurar.
 
 ## 2. Roller ve Temel Yetkiler
 
@@ -43,23 +43,28 @@ Uygulama canlıya alındığında iş analizinin hedeflerine ulaşıp ulaşmadı
 
 ## 5. Veri Modeli Özeti
 
-Uygulama PostgreSQL üzerinde 10 temel tablo ile çalışır:
+Uygulama PostgreSQL üzerinde 10 ilişkisel tablo ile çalışır (satış ve kiralama başvuruları ofis kaydı altında saklanır):
 
 ```mermaid
 erDiagram
-    AGENCIES ||--o{ USERS : "calisanlari"
-    AGENCIES ||--o{ CUSTOMERS : "musterileri"
-    AGENCIES ||--o{ PROPERTIES : "portfoyu"
-    AGENCIES ||--o{ SELL_REQUESTS : "gelen_basvurular"
-    AGENCIES ||--o{ BLOCKED_SLOTS : "kapali_saatler"
-    USERS ||--o{ PROPERTIES : "sorumlu_danisman"
-    USERS ||--o{ APPOINTMENTS : "randevular"
-    USERS ||--o{ FAVORITES : "favoriler"
-    USERS ||--o{ CHAT_THREADS : "sohbetler"
-    CUSTOMERS ||--o{ PROPERTIES : "mulk_sahibi"
-    PROPERTIES ||--o{ APPOINTMENTS : "gosterimler"
-    PROPERTIES ||--o{ FAVORITES : "favorilenme"
-    PROPERTIES ||--o{ CHAT_THREADS : "ilan_sohbeti"
-    APPOINTMENTS ||--o| REVIEWS : "degerlendirme"
-    CHAT_THREADS ||--o{ CHAT_MESSAGES : "mesajlar"
+    agencies ||--o{ users : "danismanlar"
+    agencies ||--o{ customers : "musteriler"
+    agencies ||--o{ properties : "portfoy"
+    agencies ||--o{ blocked_slots : "kapali_saatler"
+    agencies ||--o{ appointments : "randevular"
+    agencies ||--o{ chat_threads : "sohbetler"
+    agencies ||--o{ agency_reviews : "degerlendirmeler"
+    customers ||--o{ users : "bireysel_hesap"
+    customers ||--o{ properties : "mulk_sahibi"
+    customers ||--o{ appointments : "musteri_randevusu"
+    customers ||--o{ chat_threads : "musteri_sohbeti"
+    customers ||--o{ agency_reviews : "musteri_yorumu"
+    properties ||--o{ appointments : "gosterimler"
+    properties ||--o{ favorites : "favoriler"
+    properties ||--o{ chat_threads : "ilan_sohbeti"
+    users ||--o{ favorites : "favoriler"
+    users ||--o{ agency_reviews : "yorum_yapan"
+    appointments ||--o{ chat_threads : "randevu_sohbeti"
+    appointments ||--o| agency_reviews : "randevu_puani"
+    chat_threads ||--o{ chat_messages : "mesajlar"
 ```

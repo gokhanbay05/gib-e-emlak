@@ -10,11 +10,11 @@ A full-stack real estate operations and marketplace platform built by a 4-person
 
 ## Business Analysis Documentation
 
-The main deliverable of this project is a complete 9-module Business Analysis and Software Requirements document, paired with a live application that implements every documented rule and workflow:
+The core deliverable of this project is a complete Business Analysis and Requirements Specification, backed by a working full-stack application that implements the documented workflows and rules:
 
-- **Full Business Analysis & Requirements Specification (9 Modules, 23 Use Cases, TR):** [Read Online via GitHub Pages](https://gokhanbay05.github.io/gib-e-emlak/analysis/) · [HTML Source](./docs/analysis/index.html)
-- **Project Summary, MoSCoW Scope & Metrics (TR):** [docs/ba/PROJE_OZETI.md](./docs/ba/PROJE_OZETI.md)
-- **Requirements Traceability Matrix (TR):** [Markdown](./docs/ba/IZLENEBILIRLIK_MATRISI.md) · [CSV](./docs/ba/izlenebilirlik_matrisi.csv)
+- **Business Analysis & Requirements Specification:** [GIB_e-Emlak_Is_Analizi_Dokumani.pdf](./docs/GIB_e-Emlak_Is_Analizi_Dokumani.pdf)
+- **Project Summary, Scope & Metrics:** [PROJE_OZETI.md](./docs/ba/PROJE_OZETI.md)
+- **Requirements Traceability Matrix:** [IZLENEBILIRLIK_MATRISI.md](./docs/ba/IZLENEBILIRLIK_MATRISI.md) · [CSV](./docs/ba/izlenebilirlik_matrisi.csv)
 
 ---
 
@@ -96,7 +96,7 @@ gib-e-emlak/
 │       ├── types/           # TypeScript interfaces
 │       └── utils/           # Zod validation & formatters
 └── docs/
-    ├── analysis/            # Full 9-module BA specification (HTML)
+    ├── GIB_e-Emlak_Is_Analizi_Dokumani.pdf   # Full BA specification
     ├── ba/                  # Project summary & traceability matrix
     └── screenshots/         # UI screenshots
 ```
