@@ -6,14 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "preview": "vite preview",
-    "astryx": "node node_modules/@astryxdesign/cli/clients/cli/bin/astryx.mjs"
+    "preview": "vite preview"
   },
   "dependencies": {
-    "@astryxdesign/cli": "latest",
-    "@astryxdesign/core": "latest",
-    "@astryxdesign/theme-neutral": "latest",
-    "@stylexjs/stylex": "latest",
     "framer-motion": "^14.14.0",
     "lucide-react": "^1.78.0",
     "maplibre-gl": "^5.14.0",
