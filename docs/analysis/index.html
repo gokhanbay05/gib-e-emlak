@@ -608,6 +608,208 @@
         print-color-adjust: exact;
       }
     }
+
+    /* Kurumsal / Editorial Portföy Kapağı */
+    .pub-cover {
+      min-height: 256mm;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 0 4px 12px 4px;
+      page-break-after: always;
+      break-after: page;
+    }
+    .pub-accent-bar {
+      height: 6px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #1e293b 0%, #4a558c 55%, #e11d48 100%);
+      margin-bottom: 28px;
+    }
+    .pub-top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 18px;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .pub-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .pub-brand-gib {
+      font-size: 24px;
+      font-weight: 900;
+      letter-spacing: -0.6px;
+      color: #0f172a;
+    }
+    .pub-brand-pill {
+      font-size: 16px;
+      font-weight: 700;
+      color: #e11d48;
+      border: 1.8px solid #e11d48;
+      background: #fff1f2;
+      padding: 2px 12px 3px 12px;
+      border-radius: 8px;
+      letter-spacing: -0.2px;
+    }
+    .pub-version-tag {
+      font-size: 12px;
+      font-weight: 600;
+      color: #475569;
+      background: #f1f5f9;
+      border: 1px solid #e2e8f0;
+      padding: 5px 12px;
+      border-radius: 999px;
+    }
+    .pub-hero {
+      margin: 44px 0 34px 0;
+    }
+    .pub-eyebrow {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 1.8px;
+      text-transform: uppercase;
+      color: #4a558c;
+      margin: 0 0 14px 0;
+    }
+    .pub-hero h1 {
+      font-size: 44px;
+      font-weight: 800;
+      color: #0f172a;
+      letter-spacing: -1.1px;
+      line-height: 1.12;
+      margin: 0 0 18px 0;
+    }
+    .pub-hero-desc {
+      font-size: 16px;
+      line-height: 1.65;
+      color: #475569;
+      max-width: 600px;
+      margin: 0;
+    }
+    .pub-stats {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin: 0 0 32px 0;
+    }
+    .pub-stat-card {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 16px 14px;
+      text-align: left;
+    }
+    .pub-stat-num {
+      font-size: 26px;
+      font-weight: 800;
+      color: #1e293b;
+      line-height: 1.1;
+      margin: 0 0 4px 0;
+    }
+    .pub-stat-label {
+      font-size: 12px;
+      font-weight: 500;
+      color: #64748b;
+      margin: 0;
+    }
+    .pub-modules-wrap {
+      margin-bottom: 36px;
+    }
+    .pub-modules-title {
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 1.2px;
+      text-transform: uppercase;
+      color: #64748b;
+      margin: 0 0 12px 0;
+    }
+    .pub-modules-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+    .pub-mod-item {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #1e293b;
+    }
+    .pub-mod-num {
+      font-size: 11px;
+      font-weight: 800;
+      color: #4a558c;
+      background: #eef2ff;
+      padding: 2px 6px;
+      border-radius: 5px;
+      flex-shrink: 0;
+    }
+    .pub-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      padding-top: 22px;
+      border-top: 1px solid #e2e8f0;
+      margin-top: auto;
+    }
+    .pub-meta-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: #0f172a;
+      margin: 0 0 4px 0;
+    }
+    .pub-meta-sub {
+      font-size: 12.5px;
+      color: #64748b;
+      margin: 0;
+      line-height: 1.5;
+    }
+    .pub-qr-box {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 10px 14px;
+    }
+    .pub-qr-box img {
+      width: 68px;
+      height: 68px;
+      border-radius: 6px;
+      border: 1px solid #e2e8f0;
+      background: #ffffff;
+      padding: 3px;
+    }
+    .pub-qr-title {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #64748b;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      margin: 0 0 3px 0;
+    }
+    .pub-qr-link {
+      font-size: 14px;
+      font-weight: 700;
+      color: #4a558c;
+      margin: 0;
+    }
+    @media (max-width: 720px) {
+      .pub-cover { min-height: auto; }
+      .pub-stats { grid-template-columns: repeat(2, 1fr); }
+      .pub-modules-grid { grid-template-columns: 1fr; }
+      .pub-footer { flex-direction: column; align-items: flex-start; }
+    }
+
   </style>
 </head>
 <body>
@@ -640,23 +842,71 @@
   <main class="doc-sheet">
 
     <!-- KAPAK SAYFASI -->
-    <section id="kapak" class="cover-page">
-      <div style="margin-top: 40px;">
-        <p style="font-size: 13px; letter-spacing: 1px; color: #5b6472; text-transform: uppercase; margin-bottom: 10px;">GİB e-Emlak Projesi</p>
+    <section id="kapak" class="pub-cover">
+      <div>
+        <div class="pub-accent-bar"></div>
+        <div class="pub-top-row">
+          <div class="pub-brand">
+            <span class="pub-brand-gib">GİB</span>
+            <span class="pub-brand-pill">e-emlak</span>
+          </div>
+          <span class="pub-version-tag">Sürüm 2.5</span>
+        </div>
+
+        <div class="pub-hero">
+          <p class="pub-eyebrow">İş Analizi ve Gereksinim Dokümanı</p>
+          <h1>GİB e-Emlak Platformu</h1>
+          <p class="pub-hero-desc">
+            Emlak ofisleri, danışmanlar ve bireysel kullanıcılar için geliştirilen uçtan uca portföy,
+            müşteri, randevu ve ilan yönetimi sisteminin iş analizi dokümanı.
+          </p>
+        </div>
+
+        <div class="pub-stats">
+          <div class="pub-stat-card">
+            <p class="pub-stat-num">9</p>
+            <p class="pub-stat-label">İş Modülü</p>
+          </div>
+          <div class="pub-stat-card">
+            <p class="pub-stat-num">22</p>
+            <p class="pub-stat-label">Kullanıcı Hikayesi</p>
+          </div>
+          <div class="pub-stat-card">
+            <p class="pub-stat-num">23</p>
+            <p class="pub-stat-label">Kullanım Senaryosu</p>
+          </div>
+          <div class="pub-stat-card">
+            <p class="pub-stat-num">10</p>
+            <p class="pub-stat-label">Veri Tablosu</p>
+          </div>
+        </div>
+
+        <div class="pub-modules-wrap">
+          <p class="pub-modules-title">Doküman Kapsamındaki Modüller</p>
+          <div class="pub-modules-grid">
+            <div class="pub-mod-item"><span class="pub-mod-num">01</span>Üyelik ve Kimlik Doğrulama</div>
+            <div class="pub-mod-item"><span class="pub-mod-num">02</span>Ofis ve Danışman Yönetimi</div>
+            <div class="pub-mod-item"><span class="pub-mod-num">03</span>Müşteri Yönetimi</div>
+            <div class="pub-mod-item"><span class="pub-mod-num">04</span>İlan ve Portföy Yönetimi</div>
+            <div class="pub-mod-item"><span class="pub-mod-num">05</span>Satış ve Kiralama Başvuruları</div>
+            <div class="pub-mod-item"><span class="pub-mod-num">06</span>Vitrin, Harita ve Akıllı Arama</div>
+            <div class="pub-mod-item"><span class="pub-mod-num">07</span>Randevu ve Takvim Yönetimi</div>
+            <div class="pub-mod-item"><span class="pub-mod-num">08</span>İletişim ve Değerlendirme</div>
+            <div class="pub-mod-item"><span class="pub-mod-num">09</span>Raporlama ve Analitik</div>
+          </div>
+        </div>
       </div>
 
-      <div class="cover-title-block" style="margin: 36px 0 28px 0;">
-        <h1>GİB e-Emlak</h1>
-        <p>İş Analizi ve Gereksinim Dokümanı</p>
-        <p style="font-size: 13px; color: #64748b; margin-top: 14px;">Sürüm 2.5 · 9 Modül · 4 Kişilik Ekip Çalışması</p>
-      </div>
-
-      <div style="margin-top: 48px;">
-        <div class="cover-qr-card">
+      <div class="pub-footer">
+        <div>
+          <p class="pub-meta-title">4 Kişilik Proje Ekibi</p>
+          <p class="pub-meta-sub">GİB İş Analizi ve Scrum uzmanlarına sunulan<br />uçtan uca analiz ve çalışan prototip çalışması</p>
+        </div>
+        <div class="pub-qr-box">
           <img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAZAAAAGQAQMAAAC6caSPAAAABlBMVEX///8AAABVwtN+AAAACXBIWXMAAA7EAAAOxAGVKw4bAAABtklEQVR4nO3bO5LCMBBF0aYmIGQJsxSWBkubpXgJhAQUPVZL3ZLNJyNwc18wVRp0nL2S5I8IIZ/OQYdc53/86t/8dx7c7NdJjuOMCwSSiEzeg58gJ7VhnXHUc28KBJKLWCPuRkp9CrFhyWSktQkCSU4iVysJBPItpKwdtlhI/AqBpCUtTtoVRPbqi0VcAQLJRIY4mQtyX17BA4HkIat4fdox4ckMCCQLWTTiKn6DKIay/BUCyUPKnJbbvDW69KGvHXFq2Ed9IJAM5GFrpPZcTHZ2BdV6szSGFwgkGVFvhLaCtDOy16dV6wCBJCNSGzFujawgfoI++6lBIZBUZFgOerS/DiR9sfCdEgSSg0x1Tt0pldizgF2rRxyZlzslCCQPidUhriAy3D7yIQSSixz7XqieC4ZXIFp6myCQLGSVuEEk4i+CWn10sY+CQDKQJ9+/DMNVm15+MgOBbJJM3oPx/Z/nfXn7+hwEskFS5sRzsTLnpOs8bq4gkIRk9Yw4Tg0lL/oCgeQgtjr41qgO21OzN4sFBLJJ0lKXg/jmvX//Ynm5uYJANkuGDItFHS6OzCUQyFcTQj6bfz74grD9tXzyAAAAAElFTkSuQmCC" alt="Canlı Uygulama QR Kodu" />
           <div>
-            <p class="cover-qr-label">Canlı Uygulama</p>
-            <p class="cover-qr-url">https://emlak.yilmaz.wtf</p>
+            <p class="pub-qr-title">Canlı Uygulama</p>
+            <p class="pub-qr-link">emlak.yilmaz.wtf</p>
           </div>
         </div>
       </div>
