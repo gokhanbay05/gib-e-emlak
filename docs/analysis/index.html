@@ -609,205 +609,88 @@
       }
     }
 
-    /* Kurumsal / Editorial Portföy Kapağı */
-    .pub-cover {
+    /* Sade Klasik İş Analizi Dokümanı Kapağı */
+    .ba-cover {
       min-height: 256mm;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      padding: 0 4px 12px 4px;
+      align-items: center;
+      text-align: center;
+      padding: 24px 16px 20px 16px;
       page-break-after: always;
       break-after: page;
     }
-    .pub-accent-bar {
-      height: 6px;
-      border-radius: 999px;
-      background: linear-gradient(90deg, #1e293b 0%, #4a558c 55%, #e11d48 100%);
-      margin-bottom: 28px;
+    .ba-cover-logo-wrap {
+      width: 100%;
+      padding-bottom: 24px;
+      border-bottom: 2px solid #1e293b;
     }
-    .pub-top-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding-bottom: 18px;
-      border-bottom: 1px solid #e2e8f0;
+    .ba-cover-logo-wrap img {
+      height: 64px;
+      width: auto;
+      display: block;
+      margin: 0 auto;
     }
-    .pub-brand {
-      display: inline-flex;
-      align-items: center;
-      gap: 10px;
+    .ba-cover-title-wrap {
+      margin: 64px 0 48px 0;
     }
-    .pub-brand-gib {
-      font-size: 24px;
-      font-weight: 900;
-      letter-spacing: -0.6px;
+    .ba-cover-title-wrap h1 {
+      font-size: 34px;
+      font-weight: 700;
       color: #0f172a;
-    }
-    .pub-brand-pill {
-      font-size: 16px;
-      font-weight: 700;
-      color: #e11d48;
-      border: 1.8px solid #e11d48;
-      background: #fff1f2;
-      padding: 2px 12px 3px 12px;
-      border-radius: 8px;
-      letter-spacing: -0.2px;
-    }
-    .pub-version-tag {
-      font-size: 12px;
-      font-weight: 600;
-      color: #475569;
-      background: #f1f5f9;
-      border: 1px solid #e2e8f0;
-      padding: 5px 12px;
-      border-radius: 999px;
-    }
-    .pub-hero {
-      margin: 44px 0 34px 0;
-    }
-    .pub-eyebrow {
-      font-size: 12px;
-      font-weight: 700;
-      letter-spacing: 1.8px;
-      text-transform: uppercase;
-      color: #4a558c;
-      margin: 0 0 14px 0;
-    }
-    .pub-hero h1 {
-      font-size: 44px;
-      font-weight: 800;
-      color: #0f172a;
-      letter-spacing: -1.1px;
-      line-height: 1.12;
-      margin: 0 0 18px 0;
-    }
-    .pub-hero-desc {
-      font-size: 16px;
-      line-height: 1.65;
-      color: #475569;
-      max-width: 600px;
-      margin: 0;
-    }
-    .pub-stats {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 14px;
-      margin: 0 0 32px 0;
-    }
-    .pub-stat-card {
-      background: #f8fafc;
-      border: 1px solid #e2e8f0;
-      border-radius: 10px;
-      padding: 16px 14px;
-      text-align: left;
-    }
-    .pub-stat-num {
-      font-size: 26px;
-      font-weight: 800;
-      color: #1e293b;
-      line-height: 1.1;
-      margin: 0 0 4px 0;
-    }
-    .pub-stat-label {
-      font-size: 12px;
-      font-weight: 500;
-      color: #64748b;
-      margin: 0;
-    }
-    .pub-modules-wrap {
-      margin-bottom: 36px;
-    }
-    .pub-modules-title {
-      font-size: 11.5px;
-      font-weight: 700;
-      letter-spacing: 1.2px;
-      text-transform: uppercase;
-      color: #64748b;
       margin: 0 0 12px 0;
+      letter-spacing: -0.3px;
     }
-    .pub-modules-grid {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 10px;
+    .ba-cover-title-wrap p {
+      font-size: 18px;
+      font-weight: 500;
+      color: #334155;
+      margin: 0;
     }
-    .pub-mod-item {
-      display: flex;
-      align-items: center;
-      gap: 9px;
-      background: #ffffff;
-      border: 1px solid #e2e8f0;
-      border-radius: 8px;
-      padding: 10px 12px;
-      font-size: 12.5px;
-      font-weight: 600;
+    .ba-cover-meta {
+      width: 100%;
+      max-width: 500px;
+      border-collapse: collapse;
+      margin: 0 auto 48px auto;
+      text-align: left;
+      font-size: 13.5px;
+    }
+    .ba-cover-meta td {
+      padding: 9px 14px;
+      border: 1px solid #cbd5e1;
       color: #1e293b;
     }
-    .pub-mod-num {
-      font-size: 11px;
-      font-weight: 800;
-      color: #4a558c;
-      background: #eef2ff;
-      padding: 2px 6px;
-      border-radius: 5px;
-      flex-shrink: 0;
-    }
-    .pub-footer {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 20px;
-      padding-top: 22px;
-      border-top: 1px solid #e2e8f0;
-      margin-top: auto;
-    }
-    .pub-meta-title {
-      font-size: 13.5px;
-      font-weight: 700;
-      color: #0f172a;
-      margin: 0 0 4px 0;
-    }
-    .pub-meta-sub {
-      font-size: 12.5px;
-      color: #64748b;
-      margin: 0;
-      line-height: 1.5;
-    }
-    .pub-qr-box {
-      display: flex;
-      align-items: center;
-      gap: 14px;
+    .ba-cover-meta td:first-child {
+      width: 36%;
+      font-weight: 600;
       background: #f8fafc;
-      border: 1px solid #e2e8f0;
-      border-radius: 10px;
-      padding: 10px 14px;
+      color: #334155;
     }
-    .pub-qr-box img {
-      width: 68px;
-      height: 68px;
-      border-radius: 6px;
+    .ba-cover-footer {
+      width: 100%;
+      padding-top: 18px;
+      border-top: 1px solid #cbd5e1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+    .ba-cover-footer img {
+      width: 74px;
+      height: 74px;
       border: 1px solid #e2e8f0;
-      background: #ffffff;
       padding: 3px;
+      background: #ffffff;
     }
-    .pub-qr-title {
-      font-size: 11.5px;
-      font-weight: 700;
-      color: #64748b;
-      text-transform: uppercase;
-      letter-spacing: 0.6px;
-      margin: 0 0 3px 0;
-    }
-    .pub-qr-link {
-      font-size: 14px;
-      font-weight: 700;
-      color: #4a558c;
+    .ba-cover-footer p {
       margin: 0;
+      font-size: 12.5px;
+      color: #475569;
     }
-    @media (max-width: 720px) {
-      .pub-cover { min-height: auto; }
-      .pub-stats { grid-template-columns: repeat(2, 1fr); }
-      .pub-modules-grid { grid-template-columns: 1fr; }
-      .pub-footer { flex-direction: column; align-items: flex-start; }
+    @media (max-width: 640px) {
+      .ba-cover { min-height: auto; }
+      .ba-cover-title-wrap { margin: 36px 0 28px 0; }
     }
 
   </style>
@@ -842,73 +725,30 @@
   <main class="doc-sheet">
 
     <!-- KAPAK SAYFASI -->
-    <section id="kapak" class="pub-cover">
-      <div>
-        <div class="pub-accent-bar"></div>
-        <div class="pub-top-row">
-          <div class="pub-brand">
-            <span class="pub-brand-gib">GİB</span>
-            <span class="pub-brand-pill">e-emlak</span>
-          </div>
-          <span class="pub-version-tag">Sürüm 2.5</span>
-        </div>
-
-        <div class="pub-hero">
-          <p class="pub-eyebrow">İş Analizi ve Gereksinim Dokümanı</p>
-          <h1>GİB e-Emlak Platformu</h1>
-          <p class="pub-hero-desc">
-            Emlak ofisleri, danışmanlar ve bireysel kullanıcılar için geliştirilen uçtan uca portföy,
-            müşteri, randevu ve ilan yönetimi sisteminin iş analizi dokümanı.
-          </p>
-        </div>
-
-        <div class="pub-stats">
-          <div class="pub-stat-card">
-            <p class="pub-stat-num">9</p>
-            <p class="pub-stat-label">İş Modülü</p>
-          </div>
-          <div class="pub-stat-card">
-            <p class="pub-stat-num">22</p>
-            <p class="pub-stat-label">Kullanıcı Hikayesi</p>
-          </div>
-          <div class="pub-stat-card">
-            <p class="pub-stat-num">23</p>
-            <p class="pub-stat-label">Kullanım Senaryosu</p>
-          </div>
-          <div class="pub-stat-card">
-            <p class="pub-stat-num">10</p>
-            <p class="pub-stat-label">Veri Tablosu</p>
-          </div>
-        </div>
-
-        <div class="pub-modules-wrap">
-          <p class="pub-modules-title">Doküman Kapsamındaki Modüller</p>
-          <div class="pub-modules-grid">
-            <div class="pub-mod-item"><span class="pub-mod-num">01</span>Üyelik ve Kimlik Doğrulama</div>
-            <div class="pub-mod-item"><span class="pub-mod-num">02</span>Ofis ve Danışman Yönetimi</div>
-            <div class="pub-mod-item"><span class="pub-mod-num">03</span>Müşteri Yönetimi</div>
-            <div class="pub-mod-item"><span class="pub-mod-num">04</span>İlan ve Portföy Yönetimi</div>
-            <div class="pub-mod-item"><span class="pub-mod-num">05</span>Satış ve Kiralama Başvuruları</div>
-            <div class="pub-mod-item"><span class="pub-mod-num">06</span>Vitrin, Harita ve Akıllı Arama</div>
-            <div class="pub-mod-item"><span class="pub-mod-num">07</span>Randevu ve Takvim Yönetimi</div>
-            <div class="pub-mod-item"><span class="pub-mod-num">08</span>İletişim ve Değerlendirme</div>
-            <div class="pub-mod-item"><span class="pub-mod-num">09</span>Raporlama ve Analitik</div>
-          </div>
-        </div>
+    <section id="kapak" class="ba-cover">
+      <div class="ba-cover-logo-wrap">
+        <img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHhtbG5zOnhsaW5rPSJodHRwOi8vd3d3LnczLm9yZy8xOTk5L3hsaW5rIiB2aWV3Qm94PSIwIDAgMTQ0LjMyIDUwLjE1Ij48ZGVmcz48c3R5bGU+LmNscy0xe2ZpbGw6bm9uZTt9LmNscy0ye2NsaXAtcGF0aDp1cmwoI2NsaXAtcGF0aCk7fS5jbHMtM3tmaWxsOiNlMzA2MTM7ZmlsbC1ydWxlOmV2ZW5vZGQ7fS5jbHMtNHtmaWxsOiMxZDFkMWI7fTwvc3R5bGU+PGNsaXBQYXRoIGlkPSJjbGlwLXBhdGgiIHRyYW5zZm9ybT0idHJhbnNsYXRlKC0wLjA4IC0wLjI3KSI+PHJlY3QgY2xhc3M9ImNscy0xIiB3aWR0aD0iMTQ0Ljg1IiBoZWlnaHQ9IjUwLjY1Ii8+PC9jbGlwUGF0aD48L2RlZnM+PGcgaWQ9IkxheWVyXzIiIGRhdGEtbmFtZT0iTGF5ZXIgMiI+PGcgaWQ9IkxheWVyXzEtMiIgZGF0YS1uYW1lPSJMYXllciAxIj48ZyBjbGFzcz0iY2xzLTIiPjxwYXRoIGNsYXNzPSJjbHMtMyIgZD0iTTE4LjM0LDIwbDE0LjM4LjJMMjguNzksNDcuMjVIMTguNjNsNC0yMS43MkgxNi4wNlpNMzIuNDMsNy43OGMyLjI1LjY1LDMuMzMsMy43NCwyLjQxLDYuODlzLTMuNDgsNS4xOS01LjcyLDQuNTQtMy4zMy0zLjc0LTIuNDEtNi44OSwzLjQ4LTUuMTksNS43Mi00LjU0TTMyLjkuMjdBMzguOTQsMzguOTQsMCwwLDAsMTYuMzgsNDdINEEzOC44OCwzOC44OCwwLDAsMSwxMy45NC4yN1oiIHRyYW5zZm9ybT0idHJhbnNsYXRlKC0wLjA4IC0wLjI3KSIvPjxwYXRoIGNsYXNzPSJjbHMtNCIgZD0iTTE0Mi4yNiwzNi44M2gyLjE0VjQ3LjRoLTIuMTRabS03LjEtMi42N2gxYTIuMjgsMi4yOCwwLDAsMS0uNjgsMS41NCwyLjI1LDIuMjUsMCwwLDEtMS41Ny41NSwyLjIsMi4yLDAsMCwxLTEuNTYtLjU1LDIuMzMsMi4zMywwLDAsMS0uNjktMS41NGgxYTEuMDgsMS4wOCwwLDAsMCwuMzYuNzcsMS4zNCwxLjM0LDAsMCwwLC45LjI2LDEuMzEsMS4zMSwwLDAsMCwuOS0uMjYsMS4xMywxLjEzLDAsMCwwLC4zNy0uNzdtLTEuMzYsOS4zNlY0MS43M2g0LjZWNDZhNS43NCw1Ljc0LDAsMCwxLTEuOTQsMS4xNCw3LjA3LDcuMDcsMCwwLDEtMi41OC40OSw1LjgsNS44LDAsMCwxLTIuODktLjY5LDQuNDgsNC40OCwwLDAsMS0xLjg2LTIsNi41Myw2LjUzLDAsMCwxLS42Mi0yLjgyLDYuMTQsNi4xNCwwLDAsMSwuNjktMi45NCw0Ljc3LDQuNzcsMCwwLDEsMi0yLDUuNDgsNS40OCwwLDAsMSwyLjUzLS41Miw1LjA2LDUuMDYsMCwwLDEsMy4wOC44MiwzLjc2LDMuNzYsMCwwLDEsMS40MywyLjI5bC0yLjEyLjM5YTIuMjYsMi4yNiwwLDAsMC0uODUtMS4yMywyLjUzLDIuNTMsMCwwLDAtMS41NC0uNDUsMi44OSwyLjg5LDAsMCwwLTIuMjIuODksMy43NCwzLjc0LDAsMCwwLS44MywyLjYzLDQuMTQsNC4xNCwwLDAsMCwuODQsMi44MywyLjc5LDIuNzksMCwwLDAsMi4xOS45NCwzLjgsMy44LDAsMCwwLDEuMzUtLjI2LDQuOTIsNC45MiwwLDAsMCwxLjE2LS42NFY0My41MlptLTExLjA1LTYuNjloMi4xNFY0Ny40aC0yLjE0Wk0xMTEuODksNDcuNFYzNi45MUgxMTR2OC43MWg1LjMxVjQ3LjRabS0xMi42NiwwVjM2LjgzaDIuMDhsNC4zMyw3LjA2VjM2LjgzaDJWNDcuNGgtMi4xNGwtNC4yNy02Ljg5VjQ3LjRabS03LTQuMTgtMS40Ni0zLjkzTDg5LjMsNDMuMjJabTMuOTMsNC4xOEg5My43OUw5Mi44Nyw0NUg4OC42NGwtLjg3LDIuNEg4NS41bDQuMTItMTAuNTdoMi4yNlpNNzQsNDcuNFYzNi44M2gyLjEzdjQuNjlsNC4zMi00LjY5SDgzLjNsLTQsNC4xMiw0LjIsNi40NUg4MC43NWwtMi45LTUtMS43NCwxLjc3VjQ3LjRaTTY0LDUwLjMxdi0uODVjLjUsMCwxLC4wOCwxLjM2LjA4YTEuNjYsMS42NiwwLDAsMCwxLS4yMy41NS41NSwwLDAsMCwuMjMtLjQ1LjUyLjUyLDAsMCwwLS4yMi0uNDIsMS4wOSwxLjA5LDAsMCwwLS42OS0uMTgsMy4xNywzLjE3LDAsMCwwLTEsLjE0bC4xOS0uNzFhMy42NiwzLjY2LDAsMCwxLDEuMjEtLjIsMiwyLDAsMCwxLDEuMzcuNCwxLjIsMS4yLDAsMCwxLC40NywxLDEuMjQsMS4yNCwwLDAsMS0uNTIsMSwzLjIsMy4yLDAsMCwxLTIsLjU0QTYuMjIsNi4yMiwwLDAsMSw2NCw1MC4zMU02MS42LDQ0bDIuMDgtLjJhMi40OCwyLjQ4LDAsMCwwLC43NiwxLjU0LDIuMzEsMi4zMSwwLDAsMCwxLjU0LjQ5LDIuNCwyLjQsMCwwLDAsMS41Ni0uNDQsMS4yOSwxLjI5LDAsMCwwLC41Mi0xLDEsMSwwLDAsMC0uMjItLjY0LDEuNzUsMS43NSwwLDAsMC0uNzctLjQ2Yy0uMjUtLjA4LS44Mi0uMjQtMS43MS0uNDZBNS42OSw1LjY5LDAsMCwxLDYzLDQxLjcyYTIuNzgsMi43OCwwLDAsMS0uNTEtMy42NEEyLjksMi45LDAsMCwxLDYzLjc2LDM3YTUuMzgsNS4zOCwwLDAsMSwyLjA4LS4zNiw0LjQ4LDQuNDgsMCwwLDEsMywuODcsMy4xMSwzLjExLDAsMCwxLDEuMDYsMi4zM2wtMi4xNC4wOWExLjgyLDEuODIsMCwwLDAtLjU5LTEuMTcsMi4xMywyLjEzLDAsMCwwLTEuMzUtLjM2LDIuNDEsMi40MSwwLDAsMC0xLjQ2LjM5Ljc1Ljc1LDAsMCwwLS4zNC42NS44LjgsMCwwLDAsLjMyLjY0LDUuMzksNS4zOSwwLDAsMCwyLC43MSwxMC44MiwxMC44MiwwLDAsMSwyLjMxLjc2QTMuMTcsMy4xNywwLDAsMSw2OS42OSw0NmEzLDMsMCwwLDEtMS40MywxLjE3LDUuOSw1LjksMCwwLDEtMi4zLjM5LDQuNjIsNC42MiwwLDAsMS0zLjA4LS45MkE0LDQsMCwwLDEsNjEuNiw0NG0tNi40OC0uNzQtMS40Ni0zLjkzLTEuNDMsMy45M1ptMy45Myw0LjE4SDU2LjczTDU1LjgsNDVINTEuNTdsLS44NywyLjRINDguNDNsNC4xMy0xMC41N2gyLjI1Wk0zOSw0Mi43OXYyLjgzaDJhMTAuNTcsMTAuNTcsMCwwLDAsMS40Ny0uMDYsMS4zNiwxLjM2LDAsMCwwLC43Ny0uNDIsMS4zMiwxLjMyLDAsMCwwLC4zLS45LDEuNDEsMS40MSwwLDAsMC0uMjMtLjgxLDEuMzEsMS4zMSwwLDAsMC0uNjctLjQ5LDcuMjksNy4yOSwwLDAsMC0xLjg5LS4xNVptMC00LjJWNDFoMS40Yy44MywwLDEuMzQsMCwxLjU1LDBhMS40NiwxLjQ2LDAsMCwwLC44Ni0uMzgsMS4xMiwxLjEyLDAsMCwwLC4zMS0uODMsMS4xNywxLjE3LDAsMCwwLS4yNy0uOCwxLjI4LDEuMjgsMCwwLDAtLjgtLjM3cS0uMzEsMC0xLjgzLDBabS0yLjE0LTEuNzZoNC4yM2ExMi4zMywxMi4zMywwLDAsMSwxLjg3LjEsMi44NCwyLjg0LDAsMCwxLDEuMTEuNDQsMi43NSwyLjc1LDAsMCwxLC44MS44OCwyLjQ2LDIuNDYsMCwwLDEsLjMyLDEuMjQsMi41MSwyLjUxLDAsMCwxLTEuNDgsMi4yOSwyLjc5LDIuNzksMCwwLDEsMS40OCwxLDIuNTYsMi41NiwwLDAsMSwuNTIsMS42LDMuMTYsMy4xNiwwLDAsMS0uMzMsMS40LDIuODEsMi44MSwwLDAsMS0uOTIsMS4wOSwzLDMsMCwwLDEtMS40My41Yy0uMzYsMC0xLjIyLjA2LTIuNTguMDdoLTMuNlpNMTQyLjM1LDE4LjEyaDJWMjBoLTJabS0uMDgsMi41M2gyLjEzVjMxLjIyaC0yLjEzWm0tMTAuMzQsNy4xMywyLjA4LS4yYTIuNTMsMi41MywwLDAsMCwuNzYsMS41NCwyLjgyLDIuODIsMCwwLDAsMy4xLjA1LDEuMywxLjMsMCwwLDAsLjUzLTEsMSwxLDAsMCwwLS4yMi0uNjQsMS44OCwxLjg4LDAsMCwwLS43Ny0uNDZjLS4yNS0uMDgtLjgyLS4yNC0xLjcxLS40NmE1LjYzLDUuNjMsMCwwLDEtMi40MS0xLjA1LDIuNzUsMi43NSwwLDAsMS0xLTIuMTIsMi43OSwyLjc5LDAsMCwxLC40Ni0xLjUyLDMsMywwLDAsMSwxLjMyLTEuMDcsNS40Miw1LjQyLDAsMCwxLDIuMDgtLjM2LDQuNDgsNC40OCwwLDAsMSwzLC44NywzLjA3LDMuMDcsMCwwLDEsMS4wNiwyLjMzbC0yLjEzLjA5YTEuODcsMS44NywwLDAsMC0uNTktMS4xNywyLjE1LDIuMTUsMCwwLDAtMS4zNi0uMzYsMi4zOCwyLjM4LDAsMCwwLTEuNDUuMzkuNzUuNzUsMCwwLDAtLjM0LjY1Ljc5Ljc5LDAsMCwwLC4zMS42NCw1LjQ3LDUuNDcsMCwwLDAsMiwuNzEsMTAuNjksMTAuNjksMCwwLDEsMi4zLjc2LDMsMywwLDAsMSwxLjE3LDEuMDgsMy4xNSwzLjE1LDAsMCwxLC40MiwxLjY4QTMuMDksMy4wOSwwLDAsMSwxMzguNiwzMWE2LjE0LDYuMTQsMCwwLDEtMi4zLjM4LDQuNiw0LjYsMCwwLDEtMy4wOC0uOTIsNCw0LDAsMCwxLTEuMjktMi43MW0tOS4zMSwzLjQ0VjIwLjY1aDcuODR2MS43OWgtNS43MXYyLjM0aDUuMzF2MS43OGgtNS4zMXYyLjg4aDUuOTF2MS43OFptLTguNTMtNi4xaDEuNThhOCw4LDAsMCwwLDEuOTItLjEzLDEuMjMsMS4yMywwLDAsMCwuNi0uNDUsMS4zOSwxLjM5LDAsMCwwLC4yMS0uNzksMS4yNSwxLjI1LDAsMCwwLS4yOC0uODYsMS4zMiwxLjMyLDAsMCwwLS44MS0uNDJxLS4yNSwwLTEuNTYsMGgtMS42NlpNMTEyLDMxLjIyVjIwLjY1aDQuNWE3LjY5LDcuNjksMCwwLDEsMi40Ni4yOCwyLjQ3LDIuNDcsMCwwLDEsMS4yMywxLDMuMDYsMy4wNiwwLDAsMSwuNDYsMS42NywyLjgzLDIuODMsMCwwLDEtLjcsMiwzLjM0LDMuMzQsMCwwLDEtMi4wOSwxLDUuMzcsNS4zNywwLDAsMSwxLjE0Ljg5LDExLjkzLDExLjkzLDAsMCwxLDEuMjIsMS43MmwxLjI5LDIuMDZoLTIuNTVsLTEuNTUtMi4zYTE1LjM0LDE1LjM0LDAsMCwwLTEuMTItMS41NSwxLjU3LDEuNTcsMCwwLDAtLjY1LS40NCwzLjQzLDMuNDMsMCwwLDAtMS4wNy0uMTJoLS40M3Y0LjQxWk0xMDYuODgsMjdsLTEuNDYtMy45M0wxMDQsMjdabTMuOTMsNC4xOGgtMi4zMmwtLjkzLTIuNGgtNC4yM2wtLjg3LDIuNEgxMDAuMmw0LjEyLTEwLjU3aDIuMjZaTTkyLjczLDIyLjQ0djdoMS41OWE1LjYxLDUuNjEsMCwwLDAsMS4yOS0uMSwyLDIsMCwwLDAsLjg3LS40NCwyLjI2LDIuMjYsMCwwLDAsLjU2LTEsNy4wOSw3LjA5LDAsMCwwLC4yMS0xLjk0QTYuNDgsNi40OCwwLDAsMCw5NywyNC4wNmEyLjUyLDIuNTIsMCwwLDAtLjYxLTEsMiwyLDAsMCwwLTEtLjQ5LDkuNDQsOS40NCwwLDAsMC0xLjc1LS4xWm0tMi4xNC0xLjc5SDk0LjVhNy4zOCw3LjM4LDAsMCwxLDIsLjIsMy41NCwzLjU0LDAsMCwxLDEuNTksMSw0LjU3LDQuNTcsMCwwLDEsMSwxLjcxQTcuODcsNy44NywwLDAsMSw5OS40NiwyNmE2Ljg0LDYuODQsMCwwLDEtLjMzLDIuMjVBNC42NCw0LjY0LDAsMCwxLDk4LDMwLjE2YTMuNzMsMy43MywwLDAsMS0xLjUuODQsNi40Myw2LjQzLDAsMCwxLTEuODkuMjJoLTRabS00LjA4LTIuNTNoMlYyMGgtMlptLS4wOCwyLjUzaDIuMTNWMzEuMjJIODYuNDNaTTczLjUxLDI1LjEyaDEuNThBNy45MSw3LjkxLDAsMCwwLDc3LDI1YTEuMTksMS4xOSwwLDAsMCwuNi0uNDUsMS4zOSwxLjM5LDAsMCwwLC4yMi0uNzksMS4yNiwxLjI2LDAsMCwwLS4yOS0uODYsMS4zMiwxLjMyLDAsMCwwLS44LS40MnEtLjI3LDAtMS41NiwwSDczLjUxWm0tMi4xNCw2LjFWMjAuNjVoNC41YTcuNjksNy42OSwwLDAsMSwyLjQ2LjI4LDIuNDUsMi40NSwwLDAsMSwxLjI0LDFBMy4xNSwzLjE1LDAsMCwxLDgwLDIzLjYxYTIuODgsMi44OCwwLDAsMS0uNywyLDMuNCwzLjQsMCwwLDEtMi4xLDEsNS4yLDUuMiwwLDAsMSwxLjE1Ljg5LDEyLjk0LDEyLjk0LDAsMCwxLDEuMjEsMS43MmwxLjMsMi4wNkg3OC4zM2wtMS41NC0yLjNhMTQuODQsMTQuODQsMCwwLDAtMS4xMy0xLjU1LDEuNTQsMS41NCwwLDAsMC0uNjQtLjQ0LDMuNTEsMy41MSwwLDAsMC0xLjA4LS4xMmgtLjQzdjQuNDFabS00LjA5LTEzLjFoMlYyMGgtMlptLS4wOCwyLjUzaDIuMTNWMzEuMjJINjcuMlpNNTguMjksMzEuMjJWMjAuNzNoMi4xNHY4LjcxaDUuMzF2MS43OFptLTkuOTEsMFYyMC42NWg3Ljg0djEuNzlINTAuNTF2Mi4zNGg1LjMxdjEuNzhINTAuNTF2Mi44OGg1LjkxdjEuNzhaTTQxLjgsMjcuMzRWMjUuNTVoNC42MXY0LjIyYTUuOSw1LjksMCwwLDEtMS45NSwxLjE0LDcuMDcsNy4wNywwLDAsMS0yLjU4LjQ5QTUuODMsNS44MywwLDAsMSwzOSwzMC43MWE0LjUzLDQuNTMsMCwwLDEtMS44Ni0yLDYuNTMsNi41MywwLDAsMS0uNjItMi44Miw2LjE0LDYuMTQsMCwwLDEsLjctMi45NCw0LjY2LDQuNjYsMCwwLDEsMi0yLDUuNDUsNS40NSwwLDAsMSwyLjUzLS41Miw1LDUsMCwwLDEsMy4wNy44MiwzLjcxLDMuNzEsMCwwLDEsMS40MywyLjI5TDQ0LjE1LDI0YTIuMjUsMi4yNSwwLDAsMC0uODQtMS4yMywyLjU1LDIuNTUsMCwwLDAtMS41NC0uNDUsMi45LDIuOSwwLDAsMC0yLjIzLjg5LDMuNzQsMy43NCwwLDAsMC0uODIsMi42Myw0LjE0LDQuMTQsMCwwLDAsLjgzLDIuODMsMi43OSwyLjc5LDAsMCwwLDIuMi45NCwzLjc5LDMuNzksMCwwLDAsMS4zNC0uMjYsNC43Myw0LjczLDAsMCwwLDEuMTYtLjY0VjI3LjM0WiIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoLTAuMDggLTAuMjcpIi8+PC9nPjwvZz48L2c+PC9zdmc+" alt="Gelir İdaresi Başkanlığı" />
       </div>
 
-      <div class="pub-footer">
-        <div>
-          <p class="pub-meta-title">4 Kişilik Proje Ekibi</p>
-          <p class="pub-meta-sub">GİB İş Analizi ve Scrum uzmanlarına sunulan<br />uçtan uca analiz ve çalışan prototip çalışması</p>
-        </div>
-        <div class="pub-qr-box">
-          <img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAZAAAAGQAQMAAAC6caSPAAAABlBMVEX///8AAABVwtN+AAAACXBIWXMAAA7EAAAOxAGVKw4bAAABtklEQVR4nO3bO5LCMBBF0aYmIGQJsxSWBkubpXgJhAQUPVZL3ZLNJyNwc18wVRp0nL2S5I8IIZ/OQYdc53/86t/8dx7c7NdJjuOMCwSSiEzeg58gJ7VhnXHUc28KBJKLWCPuRkp9CrFhyWSktQkCSU4iVysJBPItpKwdtlhI/AqBpCUtTtoVRPbqi0VcAQLJRIY4mQtyX17BA4HkIat4fdox4ckMCCQLWTTiKn6DKIay/BUCyUPKnJbbvDW69KGvHXFq2Ed9IJAM5GFrpPZcTHZ2BdV6szSGFwgkGVFvhLaCtDOy16dV6wCBJCNSGzFujawgfoI++6lBIZBUZFgOerS/DiR9sfCdEgSSg0x1Tt0pldizgF2rRxyZlzslCCQPidUhriAy3D7yIQSSixz7XqieC4ZXIFp6myCQLGSVuEEk4i+CWn10sY+CQDKQJ9+/DMNVm15+MgOBbJJM3oPx/Z/nfXn7+hwEskFS5sRzsTLnpOs8bq4gkIRk9Yw4Tg0lL/oCgeQgtjr41qgO21OzN4sFBLJJ0lKXg/jmvX//Ynm5uYJANkuGDItFHS6OzCUQyFcTQj6bfz74grD9tXzyAAAAAElFTkSuQmCC" alt="Canlı Uygulama QR Kodu" />
-          <div>
-            <p class="pub-qr-title">Canlı Uygulama</p>
-            <p class="pub-qr-link">emlak.yilmaz.wtf</p>
-          </div>
-        </div>
+      <div class="ba-cover-title-wrap">
+        <h1>GİB e-Emlak</h1>
+        <p>İş Analizi ve Gereksinim Dokümanı</p>
+      </div>
+
+      <table class="ba-cover-meta">
+        <tbody>
+          <tr><td>Proje Adı</td><td>GİB e-Emlak</td></tr>
+          <tr><td>Doküman Türü</td><td>İş Analizi ve Gereksinim Dokümanı</td></tr>
+          <tr><td>Sürüm</td><td>2.6</td></tr>
+          <tr><td>Tarih</td><td>Kasım 2026</td></tr>
+          <tr><td>Hazırlayan</td><td>Proje Ekibi</td></tr>
+          <tr><td>Canlı Uygulama</td><td>https://emlak.yilmaz.wtf</td></tr>
+        </tbody>
+      </table>
+
+      <div class="ba-cover-footer">
+        <img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAZAAAAGQAQMAAAC6caSPAAAABlBMVEX///8AAABVwtN+AAAACXBIWXMAAA7EAAAOxAGVKw4bAAABtklEQVR4nO3bO5LCMBBF0aYmIGQJsxSWBkubpXgJhAQUPVZL3ZLNJyNwc18wVRp0nL2S5I8IIZ/OQYdc53/86t/8dx7c7NdJjuOMCwSSiEzeg58gJ7VhnXHUc28KBJKLWCPuRkp9CrFhyWSktQkCSU4iVysJBPItpKwdtlhI/AqBpCUtTtoVRPbqi0VcAQLJRIY4mQtyX17BA4HkIat4fdox4ckMCCQLWTTiKn6DKIay/BUCyUPKnJbbvDW69KGvHXFq2Ed9IJAM5GFrpPZcTHZ2BdV6szSGFwgkGVFvhLaCtDOy16dV6wCBJCNSGzFujawgfoI++6lBIZBUZFgOerS/DiR9sfCdEgSSg0x1Tt0pldizgF2rRxyZlzslCCQPidUhriAy3D7yIQSSixz7XqieC4ZXIFp6myCQLGSVuEEk4i+CWn10sY+CQDKQJ9+/DMNVm15+MgOBbJJM3oPx/Z/nfXn7+hwEskFS5sRzsTLnpOs8bq4gkIRk9Yw4Tg0lL/oCgeQgtjr41qgO21OzN4sFBLJJ0lKXg/jmvX//Ynm5uYJANkuGDItFHS6OzCUQyFcTQj6bfz74grD9tXzyAAAAAElFTkSuQmCC" alt="Canlı Uygulama QR Kodu" />
+        <p>https://emlak.yilmaz.wtf</p>
       </div>
     </section>
 
