@@ -1,6 +1,6 @@
 # GİB e-Emlak Proje Özeti ve Kapsam Kararları
 
-Bu doküman, ana İş Analizi ve Gereksinim Dokümanı içindeki 9 modülün kısa özetini, kapsam önceliklendirme kararlarını, temel başarı metriklerini ve veritabanı ilişkilerini bir araya getirir.
+Bu doküman, [Ana İş Analizi ve Gereksinim Dokümanı](../GIB_e-Emlak_Is_Analizi_Dokumani.pdf) içindeki 9 modülün kısa özetini, kapsam önceliklendirme kararlarını, temel başarı metriklerini ve veritabanı ilişkilerini bir araya getirir.
 
 ## 1. Proje Amacı ve Çözülen Problem
 

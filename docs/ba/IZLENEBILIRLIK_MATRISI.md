@@ -1,6 +1,6 @@
 # Gereksinim İzlenebilirlik Matrisi
 
-Bu tablo, ana İş Analizi ve Gereksinim Dokümanı içindeki 9 modül ve 22 kullanıcı hikayesinin hangi fonksiyonel ve fonksiyonel olmayan gereksinimler, iş kuralları, kullanım senaryoları ve backend API uçlarıyla eşleştiğini tek bakışta gösterir.
+Bu tablo, [Ana İş Analizi ve Gereksinim Dokümanı](../GIB_e-Emlak_Is_Analizi_Dokumani.pdf) içindeki 9 modül ve 22 kullanıcı hikayesinin hangi fonksiyonel ve fonksiyonel olmayan gereksinimler, iş kuralları, kullanım senaryoları ve backend API uçlarıyla eşleştiğini tek bakışta gösterir.
 
 Aynı tablonun Excel veya Google Sheets üzerinde filtrelenebilir hali: [izlenebilirlik_matrisi.csv](./izlenebilirlik_matrisi.csv)
 
