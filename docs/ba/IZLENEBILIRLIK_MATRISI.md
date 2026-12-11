@@ -1,0 +1,30 @@
+# Gereksinim İzlenebilirlik Matrisi
+
+Bu tablo, [Ana İş Analizi ve Gereksinim Dokümanı](../analysis/index.html) içindeki 9 modül ve 22 kullanıcı hikayesinin hangi fonksiyonel gereksinimler, iş kuralları, kullanım senaryoları ve backend API uçlarıyla eşleştiğini tek bakışta gösterir.
+
+Aynı tablonun Excel veya Google Sheets üzerinde filtrelenebilir hali: [izlenebilirlik_matrisi.csv](./izlenebilirlik_matrisi.csv)
+
+| Modül | Epic | Kullanıcı Hikayesi | Gereksinimler | İş Kuralları | Kullanım Senaryoları | İlgili API Uçları |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 1. Üyelik ve Kimlik Doğrulama | EPIC-01 | US-01: Emlak ofisi kaydı ve yetki belgesi doğrulama | FR-UYE-101..106, NFR-UYE-101..102 | BR-UYE-101..103 | UC-UYE-101 | `POST /api/auth/register-agent`, `POST /api/auth/verify-email` |
+| 1. Üyelik ve Kimlik Doğrulama | EPIC-01 | US-02: Bireysel üyelik ve KVKK onayı | FR-UYE-107..110, NFR-UYE-102 | BR-UYE-103..104 | UC-UYE-102 | `POST /api/auth/register-customer`, `POST /api/auth/verify-email`, `POST /api/auth/resend-verification` |
+| 1. Üyelik ve Kimlik Doğrulama | EPIC-01 | US-03: Güvenli giriş, oturum ve şifre sıfırlama | FR-UYE-111..114, NFR-UYE-103 | BR-UYE-105 | UC-UYE-103 | `POST /api/auth/login`, `GET /api/auth/me`, `POST /api/auth/forgot-password`, `POST /api/auth/reset-password`, `PATCH /api/auth/profile`, `POST /api/auth/change-password` |
+| 2. Ofis ve Danışman Yönetimi | EPIC-02 | US-04: Ofis bilgileri ve kurumsal vitrin düzenleme | FR-OFS-201..204, NFR-OFS-201 | BR-OFS-201..202 | UC-OFS-201 | `GET /api/agencies/mine`, `PUT /api/agencies/mine`, `POST /api/agencies/mine/logo`, `GET /api/agencies/public`, `GET /api/agencies/{id}/storefront` |
+| 2. Ofis ve Danışman Yönetimi | EPIC-02 | US-05: Danışman ekleme, yetki devri ve çıkarma | FR-OFS-205..209, NFR-OFS-202 | BR-OFS-203..204 | UC-OFS-202 | `GET /api/agencies/mine/advisors`, `POST /api/agencies/mine/advisors`, `PATCH /api/agencies/mine/advisors/{id}/role`, `DELETE /api/agencies/mine/advisors/{id}` |
+| 3. Müşteri Yönetimi | EPIC-03 | US-06: Çok rollü müşteri kaydı ve KVKK maskeleme | FR-MUS-301..305, NFR-MUS-301..302 | BR-MUS-301..303 | UC-MUS-301 | `GET /api/customers`, `POST /api/customers`, `PUT /api/customers/{id}`, `DELETE /api/customers/{id}` |
+| 3. Müşteri Yönetimi | EPIC-03 | US-07: Türkçe duyarsız arama ve rol filtreleme | FR-MUS-306..307, NFR-MUS-302 | BR-MUS-302 | UC-MUS-302 | `GET /api/customers` |
+| 3. Müşteri Yönetimi | EPIC-03 | US-08: Müşteri talebine göre uygun mülk önerme | FR-MUS-308..310, NFR-MUS-303 | BR-MUS-304 | UC-MUS-303 | `GET /api/customers/{id}/recommendations` |
+| 4. İlan ve Portföy Yönetimi | EPIC-04 | US-09: Mülk sahibine bağlı yeni ilan girişi | FR-PRT-401..405, NFR-PRT-401 | BR-PRT-401..402 | UC-PRT-401 | `POST /api/properties`, `POST /api/uploads/image` |
+| 4. İlan ve Portföy Yönetimi | EPIC-04 | US-10: Emlak tipine göre dinamik form ve doğrulamalar | FR-PRT-406..409, NFR-PRT-402 | BR-PRT-403..404 | UC-PRT-402 | `POST /api/properties`, `PUT /api/properties/{id}` |
+| 4. İlan ve Portföy Yönetimi | EPIC-04 | US-11: Taslak ve aktif yayın durum geçişleri | FR-PRT-410..413, NFR-PRT-403 | BR-PRT-405 | UC-PRT-403 | `PATCH /api/properties/{id}/status`, `GET /api/properties` |
+| 5. Satış ve Kiralama Başvuruları | EPIC-05 | US-12: 4 adımlı mülk sahibi başvuru sihirbazı | FR-BSV-501..505, NFR-BSV-501 | BR-BSV-501..502 | UC-BSV-501 | `POST /api/sell-requests`, `GET /api/sell-requests/mine` |
+| 5. Satış ve Kiralama Başvuruları | EPIC-05 | US-13: Ofis başvuru inceleme, ön sohbet ve ilana dönüştürme | FR-BSV-506..510, NFR-BSV-502 | BR-BSV-503..504 | UC-BSV-502 | `GET /api/sell-requests/agency`, `PATCH /api/sell-requests/{id}/status`, `POST /api/sell-requests/{id}/convert` |
+| 6. Vitrin, Harita ve Akıllı Arama | EPIC-06 | US-14: Çoklu filtreleme ve interaktif harita görünümü | FR-ARM-601..604, NFR-ARM-601..602 | BR-ARM-601..602 | UC-ARM-601 | `GET /api/properties`, `GET /api/properties/{id}` |
+| 6. Vitrin, Harita ve Akıllı Arama | EPIC-06 | US-15: Doğal dil ile akıllı emlak arama | FR-ARM-605..607, NFR-ARM-602 | BR-ARM-603 | UC-ARM-602 | `POST /api/properties/ai-recommend` |
+| 6. Vitrin, Harita ve Akıllı Arama | EPIC-06 | US-16: Bireysel favori listesi ve A4 bilgi fişi yazdırma | FR-ARM-608..610, NFR-ARM-603 | BR-ARM-604 | UC-ARM-603 | `GET /api/favorites`, `POST /api/favorites/{id}`, `DELETE /api/favorites/{id}`, `GET /api/properties/{id}/print-sheet`, `GET /api/properties/bulk-print-sheet` |
+| 7. Randevu ve Takvim Yönetimi | EPIC-07 | US-17: Gösterim randevusu talebi ve müsaitlik kontrolü | FR-RND-701..704, NFR-RND-701 | BR-RND-701..702 | UC-RND-701 | `GET /api/appointments/calendar`, `POST /api/appointments` |
+| 7. Randevu ve Takvim Yönetimi | EPIC-07 | US-18: Çalışma saatleri, mola ve manuel saat bloklama | FR-RND-705..707, NFR-RND-702 | BR-RND-703 | UC-RND-702 | `GET /api/appointments/blocked-slots`, `POST /api/appointments/blocked-slots`, `DELETE /api/appointments/blocked-slots/{id}`, `PUT /api/agencies/mine/working-hours` |
+| 7. Randevu ve Takvim Yönetimi | EPIC-07 | US-19: Çakışma korumalı onay, iptal ve danışman notu | FR-RND-708..711, NFR-RND-703 | BR-RND-704..706 | UC-RND-703 | `POST /api/appointments/{id}/approve`, `POST /api/appointments/{id}/cancel`, `PATCH /api/appointments/{id}` |
+| 8. İletişim ve Değerlendirme | EPIC-08 | US-20: İlan ve başvuru bağlantılı uygulama içi sohbet | FR-ILT-801..804, NFR-ILT-801 | BR-ILT-801..802 | UC-ILT-801 | `GET /api/chat/threads`, `POST /api/chat/threads`, `GET /api/chat/threads/{id}/messages`, `POST /api/chat/threads/{id}/messages` |
+| 8. İletişim ve Değerlendirme | EPIC-08 | US-21: Tamamlanan randevu sonrası yıldızlı değerlendirme | FR-ILT-805..807, NFR-ILT-802 | BR-ILT-803..804 | UC-ILT-802 | `POST /api/reviews`, `GET /api/reviews/agency/{id}`, `GET /api/reviews/advisor/{id}` |
+| 9. Raporlama ve Analitik | EPIC-09 | US-22: Dönem bazlı performans analitiği, CSV ve PDF çıktı | FR-RPR-901..906, NFR-RPR-901..902 | BR-RPR-901..903 | UC-RPR-901 | `GET /api/properties`, `GET /api/customers`, `GET /api/appointments/calendar`, `GET /api/sell-requests/agency` |
