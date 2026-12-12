@@ -198,8 +198,8 @@ function handleDocumentClick(e: MouseEvent): void {
   }
 }
 
-export function initAnalytics(): void {
-  if (initialized || typeof window === 'undefined') return;
+function startSession(): void {
+  if (initialized) return;
   initialized = true;
 
   optedOut = handleOptOutParam();
@@ -263,4 +263,26 @@ export function initAnalytics(): void {
 
   resetIdleTimer();
   void initClarity();
+}
+
+let waitingForVisible = false;
+
+export function initAnalytics(): void {
+  if (initialized || waitingForVisible || typeof window === 'undefined') return;
+
+  const isPrerendering = (document as Document & { prerendering?: boolean }).prerendering;
+  if (isPrerendering || document.visibilityState !== 'visible') {
+    waitingForVisible = true;
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        document.removeEventListener('visibilitychange', onVisible);
+        waitingForVisible = false;
+        startSession();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return;
+  }
+
+  startSession();
 }
