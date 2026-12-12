@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AppRoutes } from './AppRoutes';
 import { AppNavbar } from './components/layout';
 import AiSearchModal from './components/modals/AiSearchModal';
@@ -8,6 +8,7 @@ import { useAppRouter } from './hooks/useAppRouter';
 import { useEngagementNotices } from './hooks/useEngagementNotices';
 import { useSession } from './hooks/useSession';
 import { useTheme } from './hooks/useTheme';
+import { initAnalytics, trackEvent } from './lib/analytics';
 import { pushRouteToHistory } from './lib/router';
 import type { PropertyRecord, UserSession } from './types';
 
@@ -37,6 +38,25 @@ export function App() {
   const { route, setRoute, navigateTo, isHomeHeroMode, motionPageKey } =
     useAppRouter(session.role, showToast);
 
+  useEffect(() => {
+    initAnalytics();
+  }, []);
+
+  useEffect(() => {
+    const parts: string[] = [route.page];
+    if (route.listingType !== 'ALL') parts.push(route.listingType);
+    if (route.viewMode !== 'grid') parts.push(`görünüm:${route.viewMode}`);
+    if (route.propertyId) parts.push(`ilan:#${route.propertyId}`);
+    if (route.agencyId) parts.push(`ofis:#${route.agencyId}`);
+    trackEvent('Sayfa', parts.join(' · '));
+  }, [
+    route.page,
+    route.listingType,
+    route.viewMode,
+    route.propertyId,
+    route.agencyId,
+  ]);
+
   expiredRedirectRef.current = () => {
     const next = pushRouteToHistory({ page: 'auth', authTab: 'login' }, true);
     setRoute(next);
@@ -54,10 +74,12 @@ export function App() {
 
   const handleSelectProperty = (property: PropertyRecord) => {
     setSelectedProperty(property);
+    trackEvent('İlan Detayı', `#${property.id} — ${property.title}`);
     navigateTo('property-detail', { propertyId: property.id });
   };
 
   const handleSelectAgency = (agencyId: number, advisorId?: number) => {
+    trackEvent('Emlak Ofisi', `Ofis #${agencyId}`);
     navigateTo('agency-storefront', {
       agencyId,
       advisorId: advisorId ?? null,
@@ -73,6 +95,7 @@ export function App() {
     resetNoticeDeferrals();
     updateSession(user);
     setAuthPromptMessage(null);
+    trackEvent('Oturum', `Giriş yapıldı (${user.role})`);
     showToast(`Hoş geldiniz, ${user.full_name}`);
     if (user.role === 'AGENT') {
       const next = pushRouteToHistory({ page: 'properties' });
@@ -89,6 +112,7 @@ export function App() {
 
   const handleLogout = () => {
     clearSession();
+    trackEvent('Oturum', 'Çıkış yapıldı');
     showToast('Oturumunuz güvenli şekilde kapatıldı.');
     const next = pushRouteToHistory({
       page: 'marketplace',
@@ -151,7 +175,10 @@ export function App() {
           onLoginSuccess={handleLoginSuccess}
           onSessionUpdate={updateSession}
           onLogout={handleLogout}
-          onOpenAiSearch={() => setAiSearchOpen(true)}
+          onOpenAiSearch={() => {
+            trackEvent('AI Arama', 'AI Arama modalı açıldı');
+            setAiSearchOpen(true);
+          }}
           onNotify={showToast}
         />
       </div>

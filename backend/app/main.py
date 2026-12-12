@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from app.core.config import settings
 from app.core.database import check_database_connection
 from app.routers.agencies import router as agencies_router
+from app.routers.analytics import router as analytics_router
 from app.routers.appointments import router as appointments_router
 from app.routers.auth import router as auth_router
 from app.routers.customers import router as customers_router
@@ -53,6 +54,7 @@ app.include_router(appointments_router)
 app.include_router(locations_router)
 app.include_router(uploads_router)
 app.include_router(engagement_router)
+app.include_router(analytics_router)
 
 uploads_root = Path(__file__).resolve().parent.parent / "uploads"
 uploads_root.mkdir(parents=True, exist_ok=True)

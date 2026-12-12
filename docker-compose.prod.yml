@@ -49,6 +49,10 @@ services:
       SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-}
       SMTP_FROM_NAME: ${SMTP_FROM_NAME:-GİB e-Emlak Platformu}
       SMTP_USE_TLS: ${SMTP_USE_TLS:-true}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      ANALYTICS_NOTIFY_EMAIL: ${ANALYTICS_NOTIFY_EMAIL:-}
+      ANALYTICS_FROM_EMAIL: ${ANALYTICS_FROM_EMAIL:-GİB e-Emlak Analytics <onboarding@resend.dev>}
+      CLARITY_PROJECT_ID: ${CLARITY_PROJECT_ID:-}
     volumes:
       - gib_backend_uploads:/app/uploads
     labels:

@@ -25,6 +25,12 @@ class Settings(BaseSettings):
     smtp_from_name: str = "GİB e-Emlak Platformu"
     smtp_use_tls: bool = True
 
+    # Ziyaretçi Analitiği ve E-Posta Bildirimi (Resend + Opsiyonel Clarity)
+    resend_api_key: str = ""
+    analytics_notify_email: str = ""
+    analytics_from_email: str = "GİB e-Emlak Analytics <onboarding@resend.dev>"
+    clarity_project_id: str = "zrv4c093wo"
+
     @property
     def cors_origins_list(self) -> list[str]:
         base = ["http://localhost:5173", "http://127.0.0.1:5173"]
