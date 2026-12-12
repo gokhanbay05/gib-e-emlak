@@ -333,6 +333,29 @@ async def _send_resend_email(subject: str, body_html: str) -> bool:
         return False
 
 
+async def _relay_session_to_mailer(
+    session: dict[str, Any], ip: str, ua: str
+) -> bool:
+    if not settings.analytics_relay_url:
+        return False
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.post(
+                settings.analytics_relay_url,
+                json={
+                    **session,
+                    "project": "GİB e-Emlak",
+                    "forwardedIp": ip,
+                    "forwardedUa": ua,
+                    "immediate": True,
+                },
+            )
+            return resp.status_code < 400
+    except Exception as exc:
+        logger.warning("Analytics relay error: %s", exc)
+        return False
+
+
 async def _delayed_send(
     session_id: str, session: dict[str, Any], ip: str, ua: str
 ) -> None:
@@ -346,10 +369,13 @@ async def _delayed_send(
         return
     _sent_session_ids[session_id] = time.time()
 
-    geo = await lookup_geo_ip(ip)
-    ua_info = parse_user_agent(ua)
-    subject, body_html = _build_email_content(session, geo, ua_info, ip)
-    await _send_resend_email(subject, body_html)
+    if settings.resend_api_key and settings.analytics_notify_email:
+        geo = await lookup_geo_ip(ip)
+        ua_info = parse_user_agent(ua)
+        subject, body_html = _build_email_content(session, geo, ua_info, ip)
+        await _send_resend_email(subject, body_html)
+    else:
+        await _relay_session_to_mailer(session, ip, ua)
 
 
 def queue_session_summary(payload: dict[str, Any], request: Request) -> None:

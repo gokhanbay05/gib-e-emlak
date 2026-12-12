@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     resend_api_key: str = ""
     analytics_notify_email: str = ""
     analytics_from_email: str = "GİB e-Emlak Analytics <onboarding@resend.dev>"
+    analytics_relay_url: str = "https://geosocial-api.onrender.com/api/analytics/session"
     clarity_project_id: str = "zrv4c093wo"
 
     @property
